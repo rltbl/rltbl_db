@@ -218,6 +218,11 @@ pub mod tokio_postgres;
 #[cfg(feature = "libsql")]
 pub mod libsql;
 
+
+// TODO: Hide this behind a feature flag:
+pub mod duckdb;
+
+
 // Macro definitions.
 
 /// Convert a list of items that implement `Into<Value>` into a list of [Value]s.

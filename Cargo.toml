@@ -27,6 +27,7 @@ tokio-postgres = { version = "0.7", features = ["with-serde_json-1"], optional =
 tree-sitter = "0.26.3"
 tree-sitter-sequel = "0.3.11"
 tokio = { version = "1.52.3", features = ["full"] }
+duckdb = { version = "1.20001.0", features = ["bundled"] }
 
 [dev-dependencies]
 anyhow = "1.0.100"
