@@ -748,7 +748,7 @@ fn test_serde() {
 
             "enumeration".to_string() => Value::Json(json!({"NewTypeVariant": 1.0})),
             "enumeration_opt_none".to_string() => Value::Null,
-            "enumeration_opt_some".to_string() => Value::Text("UnitVariant".to_string()),
+            "enumeration_opt_some".to_string() => Value::Json(json!("UnitVariant")),
 
             "struct_variant".to_string() => Value::Json(json!({"StructVariant": {"foo": 1}})),
             "struct_variant_opt_none".to_string() => Value::Null,
