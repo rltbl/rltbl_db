@@ -116,7 +116,7 @@ impl Serializer for ValueSerializer {
         _variant_index: u32,
         variant: &'static str,
     ) -> Result<Self::Ok, Self::Error> {
-        Ok(Value::Text(variant.to_string()))
+        Ok(Value::Json(json!(variant)))
     }
 
     fn serialize_newtype_struct<T>(
