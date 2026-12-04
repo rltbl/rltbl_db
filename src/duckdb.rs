@@ -1,7 +1,6 @@
 //! Driver using duckdb
 
 use async_trait::async_trait;
-use indexmap::IndexMap;
 use std::fmt;
 
 use crate::{
@@ -50,23 +49,14 @@ impl Query for DuckDbPool {
     async fn query(&self, sql: &str, _params: &[Value]) -> Result<Rows, Error> {
         let connection = self.pool.get().unwrap();
         // TODO: Convert params to duckdb params and duckdb rows to Rows:
-        let _rows = connection.execute(sql, []).unwrap();
-        let rows_to_return = vec![];
 
-        /*
         let mut stmt = connection.prepare(sql).unwrap();
-
-        let mut column_names = IndexMap::<usize, String>::new();
-        for (i, column_name) in stmt.column_names().iter().enumerate() {
-            column_names.insert(i, column_name.to_string());
-        }
         let mapped_rows = stmt.query_map([], |row| {
             let mut mapped_row = Row::new();
-            for (i, column_name) in column_names.iter() {
-                // TODO: Allow for different non-string types as well.
-                let mapped_value: String = row.get(*i).unwrap();
-                mapped_row.map.insert(column_name.to_string(), mapped_value.into());
-            }
+            // TODO: Allow for different non-string types as well, and for the
+            // remaining columns in the row.
+            let mapped_value: String = row.get(0).unwrap_or_default();
+            mapped_row.map.insert("column 0".to_string(), mapped_value.into());
             Ok(mapped_row)
         }).unwrap();
 
@@ -74,7 +64,6 @@ impl Query for DuckDbPool {
         for row_result in mapped_rows {
             rows_to_return.push(row_result.unwrap());
         }
-        */
 
         Ok(Rows {
             rows: rows_to_return,
