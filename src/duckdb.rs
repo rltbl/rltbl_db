@@ -1,7 +1,6 @@
 //! Driver using duckdb
 
 use async_trait::async_trait;
-use indexmap::IndexMap;
 use std::fmt;
 
 use crate::{
@@ -49,36 +48,40 @@ impl Query for DuckDbPool {
     /// Implements [Query::query()].
     async fn query(&self, sql: &str, _params: &[Value]) -> Result<Rows, Error> {
         let connection = self.pool.get().unwrap();
-        // TODO: Convert params to duckdb params and duckdb rows to Rows:
+        // TODO: Support parameters.
 
         let mut stmt = connection.prepare(sql).unwrap();
-        //let mut column_names = IndexMap::<usize, String>::new();
-        //for (i, column_name) in stmt.column_names().iter().enumerate() {
-        //    column_names.insert(i, column_name.to_string());
-        //}
         let column_count = stmt.column_count();
-        let mapped_rows = stmt
+        let row_results = stmt
             .query_map([], |row| {
-                let mut mapped_row = Row::new();
+                let mut result_row = Row::new();
                 for i in 0..column_count {
-                    // TODO: Allow for different non-string types.
-                    let mapped_value: String = row.get(i).unwrap_or_default();
-                    mapped_row
-                        .map
-                        .insert(format!("column{i}"), mapped_value.into());
+                    // TODO: Allow for types other than String?
+                    let result_value: String = row.get(i).unwrap_or_default();
+                    result_row.map.insert(format!("{i}"), result_value.into());
                 }
-                Ok(mapped_row)
+                Ok(result_row)
             })
             .unwrap();
 
-        let mut rows_to_return = vec![];
-        for row_result in mapped_rows {
-            rows_to_return.push(row_result.unwrap());
+        let mut rows = vec![];
+        for row_result in row_results {
+            rows.push(row_result.unwrap());
         }
 
-        Ok(Rows {
-            rows: rows_to_return,
-        })
+        // It's annoying, but the column names need to be collected last, because of rust's rules
+        // around the order of mutable and immutable borrows. Maybe there is a better way.
+        let mut column_names = vec![];
+        for column_name in stmt.column_names() {
+            column_names.push(column_name.to_string());
+        }
+        for row in &mut rows {
+            for (i, column_name) in column_names.iter().enumerate() {
+                row.map.replace_index(i, column_name.to_string()).unwrap();
+            }
+        }
+
+        Ok(Rows { rows })
     }
 
     /// Implements [Query::can_copy_in()]. Returns true if the given filename ends
@@ -211,13 +214,16 @@ mod test {
 
         pool.execute_batch(
             "DROP TABLE IF EXISTS test_table_basic;\
-             CREATE TABLE test_table_basic ( column0 TEXT, column1 TEXT )",
+             CREATE TABLE test_table_basic ( foo TEXT, bar TEXT, jar TEXT )",
         )
         .await
         .unwrap();
 
         let _ = pool
-            .query("INSERT INTO test_table_basic VALUES ('foo', 'bar')", &[])
+            .query(
+                "INSERT INTO test_table_basic VALUES ('foo_value', 'bar_value', 'jar_value')",
+                &[],
+            )
             .await
             .unwrap();
 
@@ -230,8 +236,9 @@ mod test {
             rows,
             Rows {
                 rows: vec![row! {
-                    "column0" => Value::from("foo"),
-                    "column1" => Value::from("bar"),
+                    "foo" => Value::from("foo_value"),
+                    "bar" => Value::from("bar_value"),
+                    "jar" => Value::from("jar_value"),
                 },],
             }
         );
