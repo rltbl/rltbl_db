@@ -155,6 +155,7 @@ impl From<csv::Error> for Error {
 
 impl From<std::convert::Infallible> for Error {
     fn from(err: std::convert::Infallible) -> Error {
+        #[allow(unreachable_code)]
         Error::InfallibleError(err)
     }
 }

@@ -1,66 +1,33 @@
 //! Driver using duckdb
 
 use async_trait::async_trait;
-// use deadpool_sqlite::{
-//     self, Config, Hook, HookError, Runtime,
-//     rusqlite::{
-//         self, Statement,
-//         fallible_iterator::FallibleIterator,
-//         functions::FunctionFlags,
-//         types::{Null, ValueRef},
-//         vtab::csvtab,
-//     },
-// };
-use regex::Regex;
-use rust_decimal::Decimal;
-use std::{env, str::from_utf8, sync::Arc};
+use indexmap::IndexMap;
+use std::fmt;
 
 use crate::{
-    AnyTransaction, Connection, Error, JsonValue, Pool, Query, Row, Rows, Syntax, Value,
-    error::DatabaseError, sql_parse::validate_table_name, sqlite::SqliteSyntax,
+    AnyTransaction, Connection, Error, Pool, Query, Row, Rows, Syntax, Value, sqlite::SqliteSyntax,
 };
 
-// DatabaseError implementations:
+use duckdb::DuckdbConnectionManager;
 
-// impl From<deadpool_sqlite::rusqlite::Error> for DatabaseError {
-//     fn from(err: deadpool_sqlite::rusqlite::Error) -> DatabaseError {
-//         DatabaseError::Error(err.to_string())
-//     }
-// }
-//
-// impl From<deadpool_sqlite::BuildError> for DatabaseError {
-//     fn from(err: deadpool_sqlite::BuildError) -> DatabaseError {
-//         DatabaseError::BuildError(err.to_string())
-//     }
-// }
-//
-// impl From<deadpool_sqlite::CreatePoolError> for DatabaseError {
-//     fn from(err: deadpool_sqlite::CreatePoolError) -> DatabaseError {
-//         DatabaseError::CreatePoolError(err.to_string())
-//     }
-// }
-//
-// impl From<deadpool_sqlite::PoolError> for DatabaseError {
-//     fn from(err: deadpool_sqlite::PoolError) -> DatabaseError {
-//         DatabaseError::PoolError(err.to_string())
-//     }
-// }
-//
-// impl From<deadpool_sqlite::InteractError> for DatabaseError {
-//     fn from(err: deadpool_sqlite::InteractError) -> DatabaseError {
-//         DatabaseError::InteractError(err.to_string())
-//     }
-// }
+// DatabaseError implementations (TODO):
+
+// ...
 
 ///////////////////////////////////////////////////////////////////////////////
 // DuckDbPool
 ///////////////////////////////////////////////////////////////////////////////
 
 /// Represents a deadpool-sqlite database connection pool.
-#[derive(Debug)]
 pub struct DuckDbPool {
-    pub pool: duckdb::Connection,
+    pub pool: r2d2::Pool<DuckdbConnectionManager>,
     syntax: SqliteSyntax,
+}
+
+impl fmt::Debug for DuckDbPool {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "DuckDbPool syntax: {:?}", self.syntax)
+    }
 }
 
 // Query is implemented for DuckDbPool (mainly) as a wrapper around our implementation of
@@ -74,97 +41,107 @@ impl Query for DuckDbPool {
 
     /// Implements [Query::execute_batch()].
     async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = DuckDbConnection {
-            connection,
-            syntax: self.syntax,
-        };
-        connection.execute_batch(sql).await?;
+        let connection = self.pool.get().unwrap();
+        connection.execute_batch(sql).unwrap();
         Ok(())
     }
 
     /// Implements [Query::query()].
-    async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
-        let connection = self.pool.get().await?;
-        let connection = DuckDbConnection {
-            connection,
-            syntax: self.syntax,
-        };
-        Ok(connection.query(sql, params).await?)
+    async fn query(&self, sql: &str, _params: &[Value]) -> Result<Rows, Error> {
+        let connection = self.pool.get().unwrap();
+        // TODO: Convert params to duckdb params and duckdb rows to Rows:
+        let _rows = connection.execute(sql, []).unwrap();
+        let rows_to_return = vec![];
+
+        /*
+        let mut stmt = connection.prepare(sql).unwrap();
+
+        let mut column_names = IndexMap::<usize, String>::new();
+        for (i, column_name) in stmt.column_names().iter().enumerate() {
+            column_names.insert(i, column_name.to_string());
+        }
+        let mapped_rows = stmt.query_map([], |row| {
+            let mut mapped_row = Row::new();
+            for (i, column_name) in column_names.iter() {
+                // TODO: Allow for different non-string types as well.
+                let mapped_value: String = row.get(*i).unwrap();
+                mapped_row.map.insert(column_name.to_string(), mapped_value.into());
+            }
+            Ok(mapped_row)
+        }).unwrap();
+
+        let mut rows_to_return = vec![];
+        for row_result in mapped_rows {
+            rows_to_return.push(row_result.unwrap());
+        }
+        */
+
+        Ok(Rows {
+            rows: rows_to_return,
+        })
     }
 
     /// Implements [Query::can_copy_in()]. Returns true if the given filename ends
     /// (case-insensitively) with '.csv'.
-    fn can_copy_in(&self, filename: &str) -> bool {
+    fn can_copy_in(&self, _filename: &str) -> bool {
         todo!()
     }
 
     /// Implements [Query::copy_in()]
-    async fn copy_in(&self, table: &str, filename: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = DuckDbConnection {
-            connection,
-            syntax: self.syntax,
-        };
-        Ok(connection.copy_in(table, filename).await?)
+    async fn copy_in(&self, _table: &str, _filename: &str) -> Result<(), Error> {
+        todo!()
     }
 
     /// Implements [Query::drop_table()].
-    async fn drop_table(&self, table: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = DuckDbConnection {
-            connection,
-            syntax: self.syntax,
-        };
-        Ok(connection.drop_table(table).await?)
+    async fn drop_table(&self, _table: &str) -> Result<(), Error> {
+        todo!()
     }
 
     /// Implements [Query::drop_view()]
-    async fn drop_view(&self, view: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = DuckDbConnection {
-            connection,
-            syntax: self.syntax,
-        };
-        Ok(connection.drop_view(view).await?)
+    async fn drop_view(&self, _view: &str) -> Result<(), Error> {
+        todo!()
     }
 }
 
+// TODO:
 #[async_trait]
 impl Pool for DuckDbPool {
     /// Implements [Pool::connection()].
     async fn connection(&self) -> Result<Box<dyn Connection>, Error> {
+        todo!()
+        /*
         let connection = self.pool.get().await?;
         let connection = DuckDbConnection {
             connection,
             syntax: self.syntax,
         };
         Ok(Box::new(connection))
+         */
     }
 }
 
 impl DuckDbPool {
     /// Connect to the database at the given URL using rusqlite.
     pub async fn connect(url: &str) -> Result<Self, Error> {
-        let pool = match url {
-            ":memory:" => duckdb::Connection::open_in_memory().unwrap(),
-            _ => todo!(),
+        let manager = match url {
+            ":memory:" => DuckdbConnectionManager::memory().unwrap(),
+            anything_else => DuckdbConnectionManager::file(anything_else).unwrap(),
         };
         Ok(Self {
             syntax: SqliteSyntax,
-            pool,
+            pool: r2d2::Pool::new(manager).unwrap(),
         })
     }
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// DuckDbConnection
+// DuckDbConnection (TODO).
 ///////////////////////////////////////////////////////////////////////////////
 
 /// Represents a SQLite connection.
 #[derive(Debug)]
 pub struct DuckDbConnection {
-    pub connection: duckdb::Connection,
+    // pub connection: duckdb::Object,
     syntax: SqliteSyntax,
 }
 
@@ -176,34 +153,32 @@ impl Query for DuckDbConnection {
     }
 
     /// Implements [Query::execute_batch()]
-    async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
-        let sql_string = sql.to_string();
-        self.connection.execute_batch(&sql_string).unwrap();
-        Ok(())
+    async fn execute_batch(&self, _sql: &str) -> Result<(), Error> {
+        todo!()
     }
 
     /// Implements [Query::query()]
-    async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
+    async fn query(&self, _sql: &str, _params: &[Value]) -> Result<Rows, Error> {
         todo!()
     }
 
     /// Implements [Query::can_copy_in()]
-    fn can_copy_in(&self, filename: &str) -> bool {
+    fn can_copy_in(&self, _filename: &str) -> bool {
         todo!()
     }
 
     /// Implements [Query::copy_in()]
-    async fn copy_in(&self, table: &str, filename: &str) -> Result<(), Error> {
+    async fn copy_in(&self, _table: &str, _filename: &str) -> Result<(), Error> {
         todo!()
     }
 
     /// Implements [Query::drop_table()]
-    async fn drop_table(&self, table: &str) -> Result<(), Error> {
+    async fn drop_table(&self, _table: &str) -> Result<(), Error> {
         todo!()
     }
 
     /// Implements [Query::drop_view()]
-    async fn drop_view(&self, view: &str) -> Result<(), Error> {
+    async fn drop_view(&self, _view: &str) -> Result<(), Error> {
         todo!()
     }
 }
@@ -217,5 +192,43 @@ impl Connection for DuckDbConnection {
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// Free functions
+// Free functions (TODO)
 ///////////////////////////////////////////////////////////////////////////////
+
+///////////////////////////////////////////////////////////////////////////////
+// Tests
+///////////////////////////////////////////////////////////////////////////////
+
+#[cfg(test)]
+mod test {
+    use crate::{duckdb::DuckDbPool, query::Query};
+
+    #[tokio::test]
+    async fn test_basic_query() {
+        let pool = DuckDbPool::connect(":memory:").await.unwrap();
+        let syntax = pool.syntax();
+        let _pp = syntax.param_prefix();
+
+        pool.execute_batch(
+            "DROP TABLE IF EXISTS test_table_basic;\
+             CREATE TABLE test_table_basic ( value TEXT )",
+        )
+        .await
+        .unwrap();
+
+        let _ = pool
+            .query("INSERT INTO test_table_basic VALUES ('foo')", &[])
+            .await
+            .unwrap();
+
+        let rows = pool.query("SELECT * FROM test_table_basic", &[])
+            .await
+            .unwrap();
+
+        println!("ROWS: {rows:#?}");
+
+        // Force failure as a way to force output:
+        assert_eq!(1, 2);
+
+    }
+}

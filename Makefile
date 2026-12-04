@@ -1,10 +1,16 @@
 MAKEFLAGS += --warn-undefined-variables
 SHELL := bash
-.DEFAULT_GOAL := build
+.DEFAULT_GOAL := test_basic_query
 .DELETE_ON_ERROR:
 .SUFFIXES:
 
 # Tests
+
+# TODO: Remove this later
+
+.PHONY: test_basic_query
+test_basic_query:
+	cargo test test_basic_query
 
 ## Standard tests
 
