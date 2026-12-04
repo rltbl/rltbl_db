@@ -1,6 +1,7 @@
 //! Driver using duckdb
 
 use async_trait::async_trait;
+use indexmap::IndexMap;
 use std::fmt;
 
 use crate::{
@@ -51,14 +52,24 @@ impl Query for DuckDbPool {
         // TODO: Convert params to duckdb params and duckdb rows to Rows:
 
         let mut stmt = connection.prepare(sql).unwrap();
-        let mapped_rows = stmt.query_map([], |row| {
-            let mut mapped_row = Row::new();
-            // TODO: Allow for different non-string types as well, and for the
-            // remaining columns in the row.
-            let mapped_value: String = row.get(0).unwrap_or_default();
-            mapped_row.map.insert("column 0".to_string(), mapped_value.into());
-            Ok(mapped_row)
-        }).unwrap();
+        //let mut column_names = IndexMap::<usize, String>::new();
+        //for (i, column_name) in stmt.column_names().iter().enumerate() {
+        //    column_names.insert(i, column_name.to_string());
+        //}
+        let column_count = stmt.column_count();
+        let mapped_rows = stmt
+            .query_map([], |row| {
+                let mut mapped_row = Row::new();
+                for i in 0..column_count {
+                    // TODO: Allow for different non-string types.
+                    let mapped_value: String = row.get(i).unwrap_or_default();
+                    mapped_row
+                        .map
+                        .insert(format!("column{i}"), mapped_value.into());
+                }
+                Ok(mapped_row)
+            })
+            .unwrap();
 
         let mut rows_to_return = vec![];
         for row_result in mapped_rows {
@@ -190,7 +201,7 @@ impl Connection for DuckDbConnection {
 
 #[cfg(test)]
 mod test {
-    use crate::{duckdb::DuckDbPool, query::Query};
+    use crate::{Query, Rows, Value, duckdb::DuckDbPool, row};
 
     #[tokio::test]
     async fn test_basic_query() {
@@ -200,24 +211,29 @@ mod test {
 
         pool.execute_batch(
             "DROP TABLE IF EXISTS test_table_basic;\
-             CREATE TABLE test_table_basic ( value TEXT )",
+             CREATE TABLE test_table_basic ( column0 TEXT, column1 TEXT )",
         )
         .await
         .unwrap();
 
         let _ = pool
-            .query("INSERT INTO test_table_basic VALUES ('foo')", &[])
+            .query("INSERT INTO test_table_basic VALUES ('foo', 'bar')", &[])
             .await
             .unwrap();
 
-        let rows = pool.query("SELECT * FROM test_table_basic", &[])
+        let rows = pool
+            .query("SELECT * FROM test_table_basic", &[])
             .await
             .unwrap();
 
-        println!("ROWS: {rows:#?}");
-
-        // Force failure as a way to force output:
-        assert_eq!(1, 2);
-
+        assert_eq!(
+            rows,
+            Rows {
+                rows: vec![row! {
+                    "column0" => Value::from("foo"),
+                    "column1" => Value::from("bar"),
+                },],
+            }
+        );
     }
 }
