@@ -1634,6 +1634,8 @@ async fn test_primary_keys() {
     primary_keys("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     primary_keys(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // primary_keys(":memory:").await;
 }
 
 async fn primary_keys(url: &str) {
@@ -1681,6 +1683,8 @@ async fn test_text_column_query() {
     #[cfg(feature = "tokio-postgres")]
     text_column_query("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
+    text_column_query(":memory:").await;
+    #[cfg(feature = "duckdb")]
     text_column_query(":memory:").await;
 }
 
@@ -1770,6 +1774,8 @@ async fn test_integer_column_query() {
     integer_column_query("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     integer_column_query(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    integer_column_query(":memory:").await;
 }
 
 async fn integer_column_query(url: &str) {
@@ -1844,6 +1850,8 @@ async fn test_float_column_query() {
     #[cfg(feature = "tokio-postgres")]
     float_column_query("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
+    float_column_query(":memory:").await;
+    #[cfg(feature = "duckdb")]
     float_column_query(":memory:").await;
 }
 
@@ -1941,6 +1949,8 @@ async fn test_mixed_column_query() {
     mixed_column_query("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     mixed_column_query(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // mixed_column_query(":memory:").await;
 }
 
 async fn mixed_column_query(url: &str) {
@@ -2079,6 +2089,8 @@ async fn test_input_params() {
     input_params("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     input_params(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    input_params(":memory:").await;
 }
 
 async fn input_params(url: &str) {
@@ -2205,6 +2217,8 @@ async fn test_drop_table() {
     drop_table("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     drop_table(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // drop_table(":memory:").await;
 }
 
 async fn drop_table(url: &str) {
@@ -2254,6 +2268,8 @@ async fn test_insert() {
     insert("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     insert(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // insert(":memory:").await;
 }
 
 async fn insert(url: &str) {
@@ -2337,6 +2353,8 @@ async fn test_insert_returning() {
     insert_returning("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     insert_returning(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // insert_returning(":memory:").await;
 }
 
 async fn insert_returning(url: &str) {
@@ -2444,6 +2462,8 @@ async fn test_update() {
     update("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     update(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // update(":memory:").await;
 }
 
 async fn update(url: &str) {
@@ -2549,6 +2569,8 @@ async fn test_update_returning() {
     update_returning("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     update_returning(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // update_returning(":memory:").await;
 }
 
 async fn update_returning(url: &str) {
@@ -2756,6 +2778,8 @@ async fn test_upsert() {
     upsert("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     upsert(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // upsert(":memory:").await;
 }
 
 async fn upsert(url: &str) {
@@ -2867,6 +2891,8 @@ async fn test_upsert_returning() {
     upsert_returning("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     upsert_returning(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // upsert_returning(":memory:").await;
 }
 
 async fn upsert_returning(url: &str) {
@@ -2976,6 +3002,8 @@ async fn test_import_small() {
     import_small("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     import_small(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // import_small(":memory:").await;
 }
 
 async fn import_small(url: &str) {
@@ -3095,6 +3123,8 @@ async fn test_save() {
     save("postgresql:///rltbl_db").await.unwrap();
     #[cfg(feature = "libsql")]
     save(":memory:").await.unwrap();
+    // #[cfg(feature = "duckdb")]
+    // save(":memory:").await.unwrap();
 }
 
 async fn save(url: &str) -> Result<(), Error> {
@@ -3233,6 +3263,8 @@ async fn test_transaction() {
     transaction("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     transaction(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // transaction(":memory:").await;
 }
 
 async fn transaction(url: &str) {
@@ -3360,6 +3392,16 @@ async fn test_caching() {
             view_caching(&mut pool, strategy).await;
         }
     }
+    // #[cfg(feature = "duckdb")]
+    // {
+    //     let mut pool = AnyPool::connect(":memory:").await.unwrap();
+    //     for caching_strategy in &all_strategies {
+    //         table_caching(&mut pool, &caching_strategy).await;
+    //     }
+    //     for strategy in &all_strategies {
+    //         view_caching(&mut pool, strategy).await;
+    //     }
+    // }
 }
 
 async fn table_caching(pool: &mut AnyPool, strategy: &CachingStrategy) {
@@ -3837,6 +3879,8 @@ async fn test_json_values() {
     json_values("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     json_values(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // json_values(":memory:").await;
 }
 
 async fn json_values(url: &str) {
@@ -3906,6 +3950,8 @@ async fn test_sql_type() {
     sql_type("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     sql_type(":memory:").await;
+    // #[cfg(feature = "duckdb")]
+    // sql_type(":memory:").await;
 }
 
 async fn sql_type(url: &str) {

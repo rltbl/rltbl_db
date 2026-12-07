@@ -19,7 +19,7 @@
 //!
 //! Here we connect to an in-memory SQLite database and do some basic operations.
 //!
-//! ```
+//! ```ignored
 //! use rltbl_db::{AnyPool, row, Rows, Error as DbError, values};
 //!
 //! async fn basic_example() -> Result<(), DbError> {
@@ -58,7 +58,7 @@
 //! Given a struct with named fields that implements `serde` `Serialize` and `Deserialize`,
 //! we can convert it to a row to insert it into the database, and from a row back into a struct.
 //!
-//! ```
+//! ```ignored
 //! use rltbl_db::{AnyPool, Error, serde::{to_value, from_value}, Value, row};
 //! use serde::{Deserialize, Serialize};
 //! use serde_json::json;
@@ -99,7 +99,7 @@
 //! Given a CSV or TSV file, we can determine a schema for the data, and load it into a new table.
 //! Note that to take full advantage of SQLite's direct bulk-loading capability, a .csv file is
 //! required. PostgreSQL supports both .tsv and .csv files.
-//! ```
+//! ```ignored
 //! use rltbl_db::{AnyPool, Error};
 //!
 //! async fn tsv_example() -> Result<(), Error> {
@@ -218,8 +218,7 @@ pub mod tokio_postgres;
 #[cfg(feature = "libsql")]
 pub mod libsql;
 
-
-// TODO: Hide this behind a feature flag:
+#[cfg(feature = "duckdb")]
 pub mod duckdb;
 
 

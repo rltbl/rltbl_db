@@ -39,6 +39,11 @@ test_libsql: | tests/data/table1.csv tests/output
 	cargo test --no-default-features --features libsql
 	@echo "Libsql unit tests succeeded."
 
+test_duckdb: | tests/data/table1.csv tests/output
+	@echo "Running unit tests using Duckdb."
+	cargo test --no-default-features --features duckdb
+	@echo "Duckdb unit tests succeeded."
+
 tests/data/table1.csv: tests/data/table1.tsv
 	csvtool -t TAB -u COMMA cat $< > $@
 

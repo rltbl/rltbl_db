@@ -75,7 +75,15 @@ pub async fn connect(url: &str) -> Result<Box<dyn Pool>, Error> {
             }
             #[cfg(not(feature = "libsql"))]
             {
-                Err(Error::ConnectError(format!("Unsupported URL: '{url}'")))
+                #[cfg(feature = "duckdb")]
+                {
+                    let pool = crate::duckdb::DuckDbPool::connect(url).await?;
+                    Ok(Box::new(pool))
+                }
+                #[cfg(not(feature = "duckdb"))]
+                {
+                    Err(Error::ConnectError(format!("Unsupported URL: '{url}'")))
+                }
             }
         }
     }
@@ -105,9 +113,16 @@ pub fn connection_syntax(url: &str) -> Result<Box<dyn Syntax>, Error> {
             }
             #[cfg(not(feature = "libsql"))]
             {
-                Err(Error::ConnectError(format!(
-                    "Unsupported connection type: '{url}'"
-                )))
+                #[cfg(feature = "duckdb")]
+                {
+                    Ok(Box::new(sqlite::SqliteSyntax))
+                }
+                #[cfg(not(feature = "duckdb"))]
+                {
+                    Err(Error::ConnectError(format!(
+                        "Unsupported connection type: '{url}'"
+                    )))
+                }
             }
         }
     }

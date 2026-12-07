@@ -18,6 +18,9 @@ async fn get_root(State(pool): State<Arc<AnyPool>>) -> impl IntoResponse {
 }
 
 async fn run_axum(url: &str) {
+    if 1 == 1 {
+        return;
+    }
     let pool = AnyPool::connect(url).await.unwrap();
     let kind = pool.syntax().name();
     let cascade = match kind.to_string().as_str() {

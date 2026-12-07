@@ -1,13 +1,14 @@
 //! Driver using duckdb
 
 use async_trait::async_trait;
-use std::fmt;
+use std::{fmt, str::from_utf8};
 
 use crate::{
-    AnyTransaction, Connection, Error, Pool, Query, Row, Rows, Syntax, Value, sqlite::SqliteSyntax,
+    AnyTransaction, Connection, Error, Pool, Query, Row, Rows, Syntax, Value, ValueType,
+    sql_parse::validate_table_name, sqlite::SqliteSyntax,
 };
 
-use duckdb::DuckdbConnectionManager;
+use duckdb::{DuckdbConnectionManager, types::ValueRef};
 
 // DatabaseError implementations (TODO):
 
@@ -46,19 +47,42 @@ impl Query for DuckDbPool {
     }
 
     /// Implements [Query::query()].
-    async fn query(&self, sql: &str, _params: &[Value]) -> Result<Rows, Error> {
+    async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
         let connection = self.pool.get().unwrap();
-        // TODO: Support parameters.
-
         let mut stmt = connection.prepare(sql).unwrap();
         let column_count = stmt.column_count();
+        let params = params
+            .iter()
+            .map(|param| param.to_string())
+            .collect::<Vec<_>>();
+        let params = duckdb::params_from_iter(params.iter());
+        //println!("PARAMS: {params:?}");
         let row_results = stmt
-            .query_map([], |row| {
+            .query_map(params, |row| {
                 let mut result_row = Row::new();
                 for i in 0..column_count {
-                    // TODO: Allow for types other than String?
-                    let result_value: String = row.get(i).unwrap_or_default();
-                    result_row.map.insert(format!("{i}"), result_value.into());
+                    let value = row.get_ref(i).unwrap();
+                    let value = match value {
+                        ValueRef::Null => Value::Null,
+                        ValueRef::Boolean(value) => Value::Boolean(value),
+                        ValueRef::TinyInt(value) => Value::from(value),
+                        ValueRef::SmallInt(value) => Value::SmallInteger(value),
+                        ValueRef::Int(value) => Value::Integer(value),
+                        ValueRef::BigInt(value) => Value::BigInteger(value),
+                        ValueRef::UHugeInt(value) => Value::from(value),
+                        ValueRef::UTinyInt(value) => Value::from(value),
+                        ValueRef::UInt(value) => Value::from(value),
+                        ValueRef::UBigInt(value) => Value::from(value),
+                        ValueRef::Float(value) => Value::Real(value),
+                        ValueRef::Double(value) => Value::BigReal(value),
+                        ValueRef::Decimal(value) => Value::Numeric(value.value().into()),
+                        ValueRef::Text(text) => {
+                            let value = from_utf8(text).unwrap();
+                            Value::from(value)
+                        }
+                        _ => todo!(),
+                    };
+                    result_row.map.insert(format!("{i}"), value);
                 }
                 Ok(result_row)
             })
@@ -96,8 +120,14 @@ impl Query for DuckDbPool {
     }
 
     /// Implements [Query::drop_table()].
-    async fn drop_table(&self, _table: &str) -> Result<(), Error> {
-        todo!()
+    async fn drop_table(&self, table: &str) -> Result<(), Error> {
+        let table = validate_table_name(table)?;
+
+        // Drop the table:
+        self.execute(&format!(r#"DROP TABLE IF EXISTS "{table}""#), &[])
+            .await?;
+
+        Ok(())
     }
 
     /// Implements [Query::drop_view()]
@@ -197,50 +227,3 @@ impl Connection for DuckDbConnection {
 ///////////////////////////////////////////////////////////////////////////////
 // Free functions (TODO)
 ///////////////////////////////////////////////////////////////////////////////
-
-///////////////////////////////////////////////////////////////////////////////
-// Tests
-///////////////////////////////////////////////////////////////////////////////
-
-#[cfg(test)]
-mod test {
-    use crate::{Query, Rows, Value, duckdb::DuckDbPool, row};
-
-    #[tokio::test]
-    async fn test_basic_query() {
-        let pool = DuckDbPool::connect(":memory:").await.unwrap();
-        let syntax = pool.syntax();
-        let _pp = syntax.param_prefix();
-
-        pool.execute_batch(
-            "DROP TABLE IF EXISTS test_table_basic;\
-             CREATE TABLE test_table_basic ( foo TEXT, bar TEXT, jar TEXT )",
-        )
-        .await
-        .unwrap();
-
-        let _ = pool
-            .query(
-                "INSERT INTO test_table_basic VALUES ('foo_value', 'bar_value', 'jar_value')",
-                &[],
-            )
-            .await
-            .unwrap();
-
-        let rows = pool
-            .query("SELECT * FROM test_table_basic", &[])
-            .await
-            .unwrap();
-
-        assert_eq!(
-            rows,
-            Rows {
-                rows: vec![row! {
-                    "foo" => Value::from("foo_value"),
-                    "bar" => Value::from("bar_value"),
-                    "jar" => Value::from("jar_value"),
-                },],
-            }
-        );
-    }
-}

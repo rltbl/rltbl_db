@@ -902,6 +902,7 @@ dependencies = [
  "libduckdb-sys",
  "num-integer",
  "r2d2",
+ "rust_decimal",
  "strum",
 ]
 
@@ -2437,6 +2438,7 @@ name = "rltbl_db"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arrow-schema",
  "async-trait",
  "axum 0.8.6",
  "bytes",
