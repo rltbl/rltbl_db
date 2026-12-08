@@ -628,6 +628,23 @@ impl Value {
             _ => None,
         }
     }
+
+    /// Convert a value to a boolean.
+    pub fn to_bool(&self) -> bool {
+        match self {
+            Value::Null => false,
+            Value::Boolean(v) => *v,
+            Value::SmallInteger(v) => *v > 0,
+            Value::Integer(v) => *v > 0,
+            Value::BigInteger(v) => *v > 0,
+            Value::Real(v) => *v > 0.0,
+            Value::BigReal(v) => *v > 0.0,
+            Value::Numeric(v) => *v > Decimal::from(0),
+            Value::Text(_) => todo!(),
+            Value::Json(_) => todo!(),
+            Value::Other(_, _, _) => todo!(),
+        }
+    }
 }
 
 // Self-conversions:

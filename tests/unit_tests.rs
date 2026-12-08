@@ -223,6 +223,13 @@ fn test_serde() {
     let value: bool = from_value(&value).unwrap();
     assert_eq!(value, expected_deserialized);
 
+    let value = Value::SmallInteger(1);
+    let bool: bool = from_value(&value).unwrap();
+    assert_eq!(true, bool);
+    let value = Value::SmallInteger(0);
+    let bool: bool = from_value(&value).unwrap();
+    assert_eq!(false, bool);
+
     let expected_deserialized = i8::MAX;
     let expected_serialized = Value::SmallInteger(i8::MAX.into());
     let value = to_value(&expected_deserialized).unwrap();

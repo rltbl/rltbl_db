@@ -12,7 +12,7 @@ use crate::{
     sql_parse,
 };
 
-pub trait Syntax: std::fmt::Debug {
+pub trait Syntax: Send + Sync + std::fmt::Debug {
     /// Returns the name for this syntax.
     fn name(&self) -> &str;
 
