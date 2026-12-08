@@ -549,7 +549,7 @@ fn extract_value(row: &PgRow, idx: usize) -> Result<Value, Error> {
         // WARN: This downcasts a Postgres NUMERIC to a 64 bit Number.
         &Type::NUMERIC => match row.try_get::<usize, Option<Decimal>>(idx)? {
             Some(value) => {
-                let v = value.to_string();
+                let v = value.normalize().to_string();
                 if let Ok(number) = v.parse::<u64>() {
                     Ok(number.into())
                 } else if let Ok(number) = v.parse::<i64>() {

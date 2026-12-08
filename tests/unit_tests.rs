@@ -1949,8 +1949,8 @@ async fn test_mixed_column_query() {
     mixed_column_query("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     mixed_column_query(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // mixed_column_query(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    mixed_column_query(":memory:").await;
 }
 
 async fn mixed_column_query(url: &str) {

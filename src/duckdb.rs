@@ -1,18 +1,84 @@
 //! Driver using duckdb
 
-use async_trait::async_trait;
-use std::{fmt, str::from_utf8};
-
 use crate::{
-    AnyTransaction, Connection, Error, Pool, Query, Row, Rows, Syntax, Value, ValueType,
-    sql_parse::validate_table_name, sqlite::SqliteSyntax,
+    AnyTransaction, Connection, Error, Pool, Query, Row, Rows, Syntax, Value,
+    postgres::PostgresSyntax, sql_parse::validate_table_name,
 };
 
-use duckdb::{DuckdbConnectionManager, types::ValueRef};
+use async_trait::async_trait;
+use duckdb::{
+    DuckdbConnectionManager,
+    types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, Value as DuckdbValue, ValueRef},
+};
+use std::{fmt, str::from_utf8};
 
 // DatabaseError implementations (TODO):
 
 // ...
+
+// ToSql and FromSql implementations for Value
+
+impl ToSql for Value {
+    fn to_sql(&self) -> Result<ToSqlOutput<'_>, duckdb::Error> {
+        let value = match self {
+            Value::Null => DuckdbValue::Null,
+            Value::Boolean(value) => DuckdbValue::TinyInt(if *value { 1 } else { 0 }),
+            Value::SmallInteger(value) => DuckdbValue::SmallInt(*value),
+            Value::Integer(value) => DuckdbValue::Int(*value),
+            Value::BigInteger(value) => DuckdbValue::BigInt(*value),
+            Value::Real(value) => DuckdbValue::Float(*value),
+            Value::BigReal(value) => DuckdbValue::Double(*value),
+            Value::Numeric(value) => DuckdbValue::Decimal((*value).into()),
+            Value::Text(value) => DuckdbValue::Text(value.to_string()),
+            Value::Json(value) => DuckdbValue::Text(value.to_string()),
+            Value::Other(_, _items, _) => todo!(),
+        };
+        Ok(ToSqlOutput::Owned(value))
+    }
+}
+
+impl FromSql for Value {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Value> {
+        let value = match value {
+            ValueRef::Null => Value::Null,
+            ValueRef::Boolean(value) => Value::Boolean(value),
+            ValueRef::TinyInt(value) => Value::from(value),
+            ValueRef::SmallInt(value) => Value::SmallInteger(value),
+            ValueRef::Int(value) => Value::Integer(value),
+            ValueRef::BigInt(value) => Value::BigInteger(value),
+            ValueRef::HugeInt(value) => Value::from(value),
+            ValueRef::UHugeInt(value) => Value::from(value),
+            ValueRef::UTinyInt(value) => Value::from(value),
+            ValueRef::USmallInt(value) => Value::from(value),
+            ValueRef::UInt(value) => Value::from(value),
+            ValueRef::UBigInt(value) => Value::from(value),
+            ValueRef::Float(value) => Value::Real(value),
+            ValueRef::Double(value) => Value::BigReal(value),
+            // WARN: This downcasts a Duckdb Decimal to a 64 bit Number.
+            ValueRef::Decimal(value) => {
+                let value: rust_decimal::Decimal = value.try_into().unwrap();
+                let string_value = value.normalize().to_string();
+                if let Ok(number) = string_value.parse::<u64>() {
+                    Value::from(number)
+                } else if let Ok(number) = string_value.parse::<i64>() {
+                    Value::from(number)
+                } else if let Ok(number) = string_value.parse::<f64>() {
+                    Value::from(number)
+                } else {
+                    // Err(Error::DataError(format!("Not a u64, i64, or f64: {value}")))
+                    panic!()
+                }
+            }
+            ValueRef::Text(value) => {
+                let value = from_utf8(value).unwrap();
+                Value::Text(value.to_string())
+            }
+            // TODO: Return a proper error here:
+            _ => unimplemented!(),
+        };
+        FromSqlResult::Ok(value)
+    }
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // DuckDbPool
@@ -21,7 +87,7 @@ use duckdb::{DuckdbConnectionManager, types::ValueRef};
 /// Represents a deadpool-sqlite database connection pool.
 pub struct DuckDbPool {
     pub pool: r2d2::Pool<DuckdbConnectionManager>,
-    syntax: SqliteSyntax,
+    syntax: PostgresSyntax,
 }
 
 impl fmt::Debug for DuckDbPool {
@@ -51,10 +117,7 @@ impl Query for DuckDbPool {
         let connection = self.pool.get().unwrap();
         let mut stmt = connection.prepare(sql).unwrap();
         let column_count = stmt.column_count();
-        let params = params
-            .iter()
-            .map(|param| param.to_string())
-            .collect::<Vec<_>>();
+        // println!("COLUMN COUNT IS {column_count} FOR SQL: {sql}");
         let params = duckdb::params_from_iter(params.iter());
         //println!("PARAMS: {params:?}");
         let row_results = stmt
@@ -62,26 +125,7 @@ impl Query for DuckDbPool {
                 let mut result_row = Row::new();
                 for i in 0..column_count {
                     let value = row.get_ref(i).unwrap();
-                    let value = match value {
-                        ValueRef::Null => Value::Null,
-                        ValueRef::Boolean(value) => Value::Boolean(value),
-                        ValueRef::TinyInt(value) => Value::from(value),
-                        ValueRef::SmallInt(value) => Value::SmallInteger(value),
-                        ValueRef::Int(value) => Value::Integer(value),
-                        ValueRef::BigInt(value) => Value::BigInteger(value),
-                        ValueRef::UHugeInt(value) => Value::from(value),
-                        ValueRef::UTinyInt(value) => Value::from(value),
-                        ValueRef::UInt(value) => Value::from(value),
-                        ValueRef::UBigInt(value) => Value::from(value),
-                        ValueRef::Float(value) => Value::Real(value),
-                        ValueRef::Double(value) => Value::BigReal(value),
-                        ValueRef::Decimal(value) => Value::Numeric(value.value().into()),
-                        ValueRef::Text(text) => {
-                            let value = from_utf8(text).unwrap();
-                            Value::from(value)
-                        }
-                        _ => todo!(),
-                    };
+                    let value = Value::column_result(value).unwrap();
                     result_row.map.insert(format!("{i}"), value);
                 }
                 Ok(result_row)
@@ -93,6 +137,7 @@ impl Query for DuckDbPool {
             rows.push(row_result.unwrap());
         }
 
+        // TODO: Try to think of a better solution.
         // It's annoying, but the column names need to be collected last, because of rust's rules
         // around the order of mutable and immutable borrows. Maybe there is a better way.
         let mut column_names = vec![];
@@ -161,7 +206,7 @@ impl DuckDbPool {
             anything_else => DuckdbConnectionManager::file(anything_else).unwrap(),
         };
         Ok(Self {
-            syntax: SqliteSyntax,
+            syntax: PostgresSyntax,
             pool: r2d2::Pool::new(manager).unwrap(),
         })
     }
@@ -175,7 +220,7 @@ impl DuckDbPool {
 #[derive(Debug)]
 pub struct DuckDbConnection {
     // pub connection: duckdb::Object,
-    syntax: SqliteSyntax,
+    syntax: PostgresSyntax,
 }
 
 #[async_trait]
