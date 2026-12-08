@@ -3879,8 +3879,8 @@ async fn test_json_values() {
     json_values("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     json_values(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // json_values(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    json_values(":memory:").await;
 }
 
 async fn json_values(url: &str) {
