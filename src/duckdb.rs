@@ -81,25 +81,25 @@ impl FromSql for Value {
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// DuckDbPool
+// DuckdbPool
 ///////////////////////////////////////////////////////////////////////////////
 
 /// Represents a deadpool-sqlite database connection pool.
-pub struct DuckDbPool {
+pub struct DuckdbPool {
     pub pool: r2d2::Pool<DuckdbConnectionManager>,
     syntax: PostgresSyntax,
 }
 
-impl fmt::Debug for DuckDbPool {
+impl fmt::Debug for DuckdbPool {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "DuckDbPool syntax: {:?}", self.syntax)
+        write!(f, "DuckdbPool syntax: {:?}", self.syntax)
     }
 }
 
-// Query is implemented for DuckDbPool (mainly) as a wrapper around our implementation of
-// Query for DuckDbConnection (below).
+// Query is implemented for DuckdbPool (mainly) as a wrapper around our implementation of
+// Query for DuckdbConnection (below).
 #[async_trait]
-impl Query for DuckDbPool {
+impl Query for DuckdbPool {
     /// Implements [Query::syntax()].
     fn syntax(&self) -> &dyn Syntax {
         &self.syntax
@@ -183,13 +183,13 @@ impl Query for DuckDbPool {
 
 // TODO:
 #[async_trait]
-impl Pool for DuckDbPool {
+impl Pool for DuckdbPool {
     /// Implements [Pool::connection()].
     async fn connection(&self) -> Result<Box<dyn Connection>, Error> {
         todo!()
         /*
         let connection = self.pool.get().await?;
-        let connection = DuckDbConnection {
+        let connection = DuckdbConnection {
             connection,
             syntax: self.syntax,
         };
@@ -198,7 +198,7 @@ impl Pool for DuckDbPool {
     }
 }
 
-impl DuckDbPool {
+impl DuckdbPool {
     /// Connect to the database at the given URL using rusqlite.
     pub async fn connect(url: &str) -> Result<Self, Error> {
         let manager = match url {
@@ -213,18 +213,18 @@ impl DuckDbPool {
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// DuckDbConnection (TODO).
+// DuckdbConnection (TODO).
 ///////////////////////////////////////////////////////////////////////////////
 
 /// Represents a SQLite connection.
 #[derive(Debug)]
-pub struct DuckDbConnection {
+pub struct DuckdbConnection {
     // pub connection: duckdb::Object,
     syntax: PostgresSyntax,
 }
 
 #[async_trait]
-impl Query for DuckDbConnection {
+impl Query for DuckdbConnection {
     /// Implements [Query::syntax()]
     fn syntax(&self) -> &dyn Syntax {
         &self.syntax
@@ -262,9 +262,9 @@ impl Query for DuckDbConnection {
 }
 
 #[async_trait]
-impl Connection for DuckDbConnection {
+impl Connection for DuckdbConnection {
     /// Implements [Connection::transaction()]
-    async fn transaction(self: Box<DuckDbConnection>) -> Result<AnyTransaction, Error> {
+    async fn transaction(self: Box<DuckdbConnection>) -> Result<AnyTransaction, Error> {
         todo!()
     }
 }

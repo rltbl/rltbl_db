@@ -77,7 +77,7 @@ pub async fn connect(url: &str) -> Result<Box<dyn Pool>, Error> {
             {
                 #[cfg(feature = "duckdb")]
                 {
-                    let pool = crate::duckdb::DuckDbPool::connect(url).await?;
+                    let pool = crate::duckdb::DuckdbPool::connect(url).await?;
                     Ok(Box::new(pool))
                 }
                 #[cfg(not(feature = "duckdb"))]
