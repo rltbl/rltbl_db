@@ -1,7 +1,7 @@
 //! Driver using duckdb
 
 use crate::{
-    AnyTransaction, Connection, Error, Pool, Query, Row, Rows, Syntax, Value,
+    AnyTransaction, Connection, Error, Pool, Query, Row, Rows, Syntax, Value, error::DatabaseError,
     postgres::PostgresSyntax, sql_parse::validate_table_name,
 };
 
@@ -10,11 +10,30 @@ use duckdb::{
     DuckdbConnectionManager,
     types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, Value as DuckdbValue, ValueRef},
 };
-use std::{fmt, str::from_utf8};
+use rust_decimal::Decimal;
+use std::{error::Error as _, fmt, str::from_utf8};
 
-// DatabaseError implementations (TODO):
+// DatabaseError implementations:
 
-// ...
+impl From<r2d2::Error> for DatabaseError {
+    fn from(err: r2d2::Error) -> DatabaseError {
+        DatabaseError::PoolError(format!(
+            "r2d2 Error: '{}', source: '{:?}'",
+            err,
+            err.source()
+        ))
+    }
+}
+
+impl From<duckdb::Error> for DatabaseError {
+    fn from(err: duckdb::Error) -> DatabaseError {
+        DatabaseError::Error(format!(
+            "duckdb Error: '{}', source: '{:?}'",
+            err,
+            err.source()
+        ))
+    }
+}
 
 // ToSql and FromSql implementations for Value
 
@@ -31,7 +50,14 @@ impl ToSql for Value {
             Value::Numeric(value) => DuckdbValue::Decimal((*value).into()),
             Value::Text(value) => DuckdbValue::Text(value.to_string()),
             Value::Json(value) => DuckdbValue::Text(value.to_string()),
-            Value::Other(_, _items, _) => todo!(),
+            Value::Other(type_name, bytes, string_opt) => {
+                return Err(duckdb::Error::ToSqlConversionFailure(Box::new(
+                    Error::ValueError(format!(
+                        "Not supported for Duckdb: \
+                         Value::Other({type_name}, {bytes:?}, {string_opt:?})"
+                    )),
+                )));
+            }
         };
         Ok(ToSqlOutput::Owned(value))
     }
@@ -56,7 +82,9 @@ impl FromSql for Value {
             ValueRef::Double(value) => Value::BigReal(value),
             // WARN: This downcasts a Duckdb Decimal to a 64 bit Number.
             ValueRef::Decimal(value) => {
-                let value: rust_decimal::Decimal = value.try_into().unwrap();
+                let value: Decimal = value
+                    .try_into()
+                    .map_err(|err| duckdb::types::FromSqlError::Other(Box::new(err)))?;
                 let string_value = value.normalize().to_string();
                 if let Ok(number) = string_value.parse::<u64>() {
                     Value::from(number)
@@ -65,16 +93,21 @@ impl FromSql for Value {
                 } else if let Ok(number) = string_value.parse::<f64>() {
                     Value::from(number)
                 } else {
-                    // Err(Error::DataError(format!("Not a u64, i64, or f64: {value}")))
-                    panic!()
+                    return FromSqlResult::Err(duckdb::types::FromSqlError::Other(Box::new(
+                        Error::ValueError(format!("Not a u64, i64, or f64: {value:?}")),
+                    )));
                 }
             }
             ValueRef::Text(value) => {
-                let value = from_utf8(value).unwrap();
+                let value = from_utf8(value)
+                    .map_err(|err| duckdb::types::FromSqlError::Other(Box::new(err)))?;
                 Value::Text(value.to_string())
             }
-            // TODO: Return a proper error here:
-            _ => unimplemented!(),
+            _ => {
+                return FromSqlResult::Err(duckdb::types::FromSqlError::Other(Box::new(
+                    Error::ValueError(format!("Value type not supported: {value:?}")),
+                )));
+            }
         };
         FromSqlResult::Ok(value)
     }
@@ -107,34 +140,32 @@ impl Query for DuckdbPool {
 
     /// Implements [Query::execute_batch()].
     async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
-        let connection = self.pool.get().unwrap();
-        connection.execute_batch(sql).unwrap();
+        let connection = self.pool.get()?;
+        connection.execute_batch(sql)?;
         Ok(())
     }
 
     /// Implements [Query::query()].
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
-        let connection = self.pool.get().unwrap();
-        let mut stmt = connection.prepare(sql).unwrap();
+        let connection = self.pool.get()?;
+        let mut stmt = connection.prepare(sql)?;
         let column_count = stmt.column_count();
         // println!("COLUMN COUNT IS {column_count} FOR SQL: {sql}");
         let params = duckdb::params_from_iter(params.iter());
         //println!("PARAMS: {params:?}");
-        let row_results = stmt
-            .query_map(params, |row| {
-                let mut result_row = Row::new();
-                for i in 0..column_count {
-                    let value = row.get_ref(i).unwrap();
-                    let value = Value::column_result(value).unwrap();
-                    result_row.map.insert(format!("{i}"), value);
-                }
-                Ok(result_row)
-            })
-            .unwrap();
+        let row_results = stmt.query_map(params, |row| {
+            let mut result_row = Row::new();
+            for i in 0..column_count {
+                let value = row.get_ref(i)?;
+                let value = Value::column_result(value)?;
+                result_row.map.insert(format!("{i}"), value);
+            }
+            Ok(result_row)
+        })?;
 
         let mut rows = vec![];
         for row_result in row_results {
-            rows.push(row_result.unwrap());
+            rows.push(row_result?);
         }
 
         // TODO: Try to think of a better solution.
@@ -146,7 +177,13 @@ impl Query for DuckdbPool {
         }
         for row in &mut rows {
             for (i, column_name) in column_names.iter().enumerate() {
-                row.map.replace_index(i, column_name.to_string()).unwrap();
+                row.map.replace_index(i, column_name.to_string()).map_err(
+                    |(other_index, key)| {
+                        DatabaseError::Error(format!(
+                            "Key: {key} already exists at index: {other_index}."
+                        ))
+                    },
+                )?;
             }
         }
 
@@ -202,12 +239,12 @@ impl DuckdbPool {
     /// Connect to the database at the given URL using rusqlite.
     pub async fn connect(url: &str) -> Result<Self, Error> {
         let manager = match url {
-            ":memory:" => DuckdbConnectionManager::memory().unwrap(),
-            anything_else => DuckdbConnectionManager::file(anything_else).unwrap(),
+            ":memory:" => DuckdbConnectionManager::memory()?,
+            anything_else => DuckdbConnectionManager::file(anything_else)?,
         };
         Ok(Self {
             syntax: PostgresSyntax,
-            pool: r2d2::Pool::new(manager).unwrap(),
+            pool: r2d2::Pool::new(manager)?,
         })
     }
 }

@@ -23,7 +23,7 @@ use crate::{
     error::DatabaseError, postgres::PostgresSyntax, sql_parse::validate_table_name,
 };
 
-// Error implementations:
+// DatabaseError implementations:
 
 impl From<deadpool_postgres::tokio_postgres::Error> for DatabaseError {
     fn from(err: deadpool_postgres::tokio_postgres::Error) -> DatabaseError {
