@@ -29,6 +29,9 @@ use rltbl_db::sqlite::MAX_PARAMS_SQLITE;
 #[cfg(feature = "tokio-postgres")]
 use rltbl_db::postgres::MAX_PARAMS_POSTGRES;
 
+#[cfg(feature = "duckdb")]
+use rltbl_db::duckdb_syntax::MAX_PARAMS_DUCKDB;
+
 #[cfg(feature = "tokio-postgres")]
 use rltbl_db::tokio_postgres::PostgresPool;
 
@@ -1634,8 +1637,8 @@ async fn test_primary_keys() {
     primary_keys("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     primary_keys(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // primary_keys(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    primary_keys(":memory:").await;
 }
 
 async fn primary_keys(url: &str) {
@@ -5277,7 +5280,7 @@ async fn test_aliases_and_builtin_functions() -> Result<(), Error> {
 /// using [MAX_PARAMS_SQLITE] parameters in a query is indeed supported.
 #[cfg(feature = "libsql")]
 #[tokio::test]
-async fn test_max_params() -> Result<(), Error> {
+async fn test_libsql_max_params() -> Result<(), Error> {
     let pool = LibSQLPool::connect(":memory:").await.unwrap();
     pool.execute_batch(
         "DROP TABLE IF EXISTS test_max_params;\
@@ -5320,4 +5323,50 @@ async fn test_max_params() -> Result<(), Error> {
     pool.drop_table("text_max_params").await.unwrap();
 
     Ok(())
+}
+
+// TODO: We should refactor the max_params tests, since there is a lot of common code.
+/// This test verifies that
+/// using [MAX_PARAMS_DUCKDB] parameters in a query is indeed supported.
+#[cfg(feature = "duckdb")]
+#[tokio::test]
+async fn test_duckdb_max_params() {
+    let pool = AnyPool::connect(":memory:").await.unwrap();
+
+    pool.execute_batch(
+        "DROP TABLE IF EXISTS test_max_params CASCADE;\
+         CREATE TABLE test_max_params (\
+             column1 INT,\
+             column2 INT,\
+             column3 INT,\
+             column4 INT,\
+             column5 INT\
+         )",
+    )
+    .await
+    .unwrap();
+
+    let mut sql = "INSERT INTO test_max_params VALUES ".to_string();
+    let mut values = vec![];
+    let mut params = vec![];
+    let mut n = 1;
+    while n <= MAX_PARAMS_DUCKDB {
+        values.push(format!(
+            "(${}, ${}, ${}, ${}, ${})",
+            n,
+            n + 1,
+            n + 2,
+            n + 3,
+            n + 4
+        ));
+        params.push(1);
+        params.push(1);
+        params.push(1);
+        params.push(1);
+        params.push(1);
+        n += 5;
+    }
+    sql.push_str(&values.join(", "));
+    pool.execute(&sql, params).await.unwrap();
+    pool.drop_table("text_max_params").await.unwrap();
 }

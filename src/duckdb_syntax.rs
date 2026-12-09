@@ -4,8 +4,10 @@ use indexmap::IndexMap;
 
 use crate::{Column, Error, Syntax, Value, ValueType, values};
 
-/// TODO: I didn't find any documentation on this. Let's try experimentally determining it.
-pub static MAX_PARAMS_DUCKDB: usize = 32765;
+/// Duckdb supports vastly more parameters than this in principle, but queries become more
+/// expensive as the number of parameters increases. We are setting a relatively low maximum value
+/// here that matches the number permitted by SQLite.
+pub static MAX_PARAMS_DUCKDB: usize = 32766;
 
 /// The identifying name of [this syntax](DuckdbSyntax).
 pub static DUCKDB_SYNTAX_NAME: &str = "duckdb_syntax";
@@ -65,12 +67,7 @@ impl Syntax for DuckdbSyntax {
                FROM
                  "information_schema"."columns" "columns"
                WHERE
-                 "columns"."table_schema" IN (
-                   SELECT REGEXP_SPLIT_TO_TABLE("setting", ', ')
-                   FROM "pg_settings"
-                   WHERE "name" = 'search_path'
-                 )
-                 AND "columns"."table_name" = $1
+                 "columns"."table_name" = $1
                ORDER BY "columns"."ordinal_position""#
                 .to_string(),
             values![table],
@@ -87,12 +84,7 @@ impl Syntax for DuckdbSyntax {
                 AND "kcu"."constraint_schema" = "tco"."constraint_schema"
                 AND "kcu"."table_name" = $1
                 AND "tco"."constraint_type" ILIKE 'primary key'
-               WHERE "kcu"."table_schema" IN (
-                 SELECT REGEXP_SPLIT_TO_TABLE("setting", ', ')
-                 FROM "pg_settings"
-                 WHERE "name" = 'search_path'
-              )
-              ORDER by "kcu"."ordinal_position""#
+               ORDER by "kcu"."ordinal_position""#
                 .to_string(),
             values![table],
         )
@@ -119,12 +111,7 @@ impl Syntax for DuckdbSyntax {
                 r#"SELECT "table_name"
                    FROM "information_schema"."tables"
                    WHERE "table_type" LIKE '%TABLE'
-                   AND "table_name" IN ({placeholders})
-                   AND "table_schema" IN (
-                     SELECT REGEXP_SPLIT_TO_TABLE("setting", ', ')
-                     FROM "pg_settings"
-                     WHERE "name" = 'search_path'
-                   )"#
+                   AND "table_name" IN ({placeholders})"#
             ),
             parameters.clone(),
         )
@@ -146,12 +133,7 @@ impl Syntax for DuckdbSyntax {
                 r#"SELECT "table_name" AS "view_name"
                    FROM "information_schema"."tables"
                    WHERE "table_type" LIKE '%VIEW'
-                   AND "table_name" IN ({placeholders})
-                   AND "table_schema" IN (
-                     SELECT REGEXP_SPLIT_TO_TABLE("setting", ', ')
-                     FROM "pg_settings"
-                     WHERE "name" = 'search_path'
-                   )"#
+                   AND "table_name" IN ({placeholders})"#
             ),
             parameters.clone(),
         )
