@@ -1642,7 +1642,7 @@ async fn primary_keys(url: &str) {
     let pool = AnyPool::connect(url).await.unwrap();
     let syntax = pool.syntax();
     let cascade = match syntax.name() {
-        "postgres" => " CASCADE",
+        "postgres" | "duckdb_syntax" => " CASCADE",
         "sqlite" => "",
         _ => panic!("Invalid syntax '{}'", syntax.name()),
     };
@@ -1650,14 +1650,14 @@ async fn primary_keys(url: &str) {
         "DROP TABLE IF EXISTS test_primary_keys1{cascade};\
          DROP TABLE IF EXISTS test_primary_keys2{cascade};\
          CREATE TABLE test_primary_keys1 (\
-         foo TEXT PRIMARY KEY\
+             foo TEXT PRIMARY KEY\
          );\
          CREATE TABLE test_primary_keys2 (\
-         foo TEXT,\
-         bar TEXT,\
-         car TEXT,
-               PRIMARY KEY (foo, bar)\
-               )",
+             foo TEXT,\
+             bar TEXT,\
+             car TEXT,
+             PRIMARY KEY (foo, bar)\
+         )",
     ))
     .await
     .unwrap();
@@ -1697,7 +1697,7 @@ async fn text_column_query(url: &str) {
         "DROP TABLE IF EXISTS test_table_text{cascade};\
          CREATE TABLE test_table_text ( value TEXT )",
         cascade = match syntax.name() {
-            "postgres" => " CASCADE",
+            "postgres" | "duckdb_syntax" => " CASCADE",
             "sqlite" => "",
             _ => panic!("Invalid syntax '{}'", syntax.name()),
         }
@@ -1787,7 +1787,7 @@ async fn integer_column_query(url: &str) {
         "DROP TABLE IF EXISTS test_table_int{cascade};\
          CREATE TABLE test_table_int ( value_2 INT2, value_4 INT4, value_8 INT8 )",
         cascade = match syntax.name() {
-            "postgres" => " CASCADE",
+            "postgres" | "duckdb_syntax" => " CASCADE",
             "sqlite" => "",
             _ => panic!("Invalid syntax '{}'", syntax.name()),
         }
@@ -1865,7 +1865,7 @@ async fn float_column_query(url: &str) {
         "DROP TABLE IF EXISTS test_table_float{cascade};\
          CREATE TABLE test_table_float ( value FLOAT8 )",
         cascade = match syntax.name() {
-            "postgres" => " CASCADE",
+            "postgres" | "duckdb_syntax" => " CASCADE",
             "sqlite" => "",
             _ => panic!("Invalid syntax '{}'", syntax.name()),
         }
@@ -1917,7 +1917,7 @@ async fn float_column_query(url: &str) {
         "DROP TABLE IF EXISTS test_table_float{cascade};\
          CREATE TABLE test_table_float ( value FLOAT4 )",
         cascade = match syntax.name() {
-            "postgres" => " CASCADE",
+            "postgres" | "duckdb_syntax" => " CASCADE",
             "sqlite" => "",
             _ => panic!("Invalid syntax '{}'", syntax.name()),
         }
@@ -1973,7 +1973,7 @@ async fn mixed_column_query(url: &str) {
          alt_numeric_value NUMERIC\
          )",
         cascade = match syntax.name() {
-            "postgres" => " CASCADE",
+            "postgres" | "duckdb_syntax" => " CASCADE",
             "sqlite" => "",
             _ => panic!("Invalid syntax '{}'", syntax.name()),
         }
@@ -2047,7 +2047,7 @@ async fn mixed_column_query(url: &str) {
             "alt_int_value" => Value::Null,
             "bool_value" => match syntax.name() {
                 "sqlite" => Value::from(1_i64),
-                "postgres" => Value::from(true),
+                "postgres" | "duckdb_syntax" => Value::from(true),
                 _ => panic!("Invalid syntax '{}'", syntax.name()),
             },
             "alt_bool_value" => Value::Null,
@@ -2068,7 +2068,7 @@ async fn mixed_column_query(url: &str) {
             "alt_int_value" => Value::Null,
             "bool_value" => match syntax.name() {
                 "sqlite" => Value::from(1_i64),
-                "postgres" => Value::from(true),
+                "postgres" | "duckdb_syntax" => Value::from(true),
                 _ => panic!("Invalid syntax '{}'", syntax.name()),
             },
             "alt_bool_value" => Value::Null,
@@ -2098,7 +2098,7 @@ async fn input_params(url: &str) {
     let syntax = pool.syntax();
     let pp = syntax.param_prefix().to_string();
     let cascade = match syntax.name() {
-        "postgres" => " CASCADE",
+        "postgres" | "duckdb_syntax" => " CASCADE",
         "sqlite" => "",
         _ => panic!("Invalid syntax '{}'", syntax.name()),
     };
@@ -2225,7 +2225,7 @@ async fn drop_table(url: &str) {
     let pool = AnyPool::connect(url).await.unwrap();
     let syntax = pool.syntax();
     let cascade = match syntax.name() {
-        "postgres" => " CASCADE",
+        "postgres" | "duckdb_syntax" => " CASCADE",
         "sqlite" => "",
         _ => panic!("Invalid syntax '{}'", syntax.name()),
     };
@@ -2276,7 +2276,7 @@ async fn insert(url: &str) {
     let pool = AnyPool::connect(url).await.unwrap();
     let syntax = pool.syntax();
     let cascade = match syntax.name() {
-        "postgres" => " CASCADE",
+        "postgres" | "duckdb_syntax" => " CASCADE",
         "sqlite" => "",
         _ => panic!("Invalid syntax '{}'", syntax.name()),
     };
@@ -2303,7 +2303,7 @@ async fn insert(url: &str) {
                 "int_value" => 1_i64,
                 "bool_value" => match syntax.name() {
                     "sqlite" => Value::from(1_i64),
-                    "postgres" => Value::from(true),
+                    "postgres" | "duckdb_syntax" => Value::from(true),
                     _ => panic!("Invalid syntax '{}'", syntax.name()),
                 },
             },
@@ -2334,7 +2334,7 @@ async fn insert(url: &str) {
                 "int_value" => 1_i64,
                 "bool_value" => match syntax.name() {
                     "sqlite" => Value::from(1_i64),
-                    "postgres" => Value::from(true),
+                    "postgres" | "duckdb_syntax" => Value::from(true),
                     _ => panic!("Invalid syntax '{}'", syntax.name()),
                 },
             }
@@ -2361,7 +2361,7 @@ async fn insert_returning(url: &str) {
     let pool = AnyPool::connect(url).await.unwrap();
     let syntax = pool.syntax();
     let cascade = match syntax.name() {
-        "postgres" => " CASCADE",
+        "postgres" | "duckdb_syntax" => " CASCADE",
         "sqlite" => "",
         _ => panic!("Invalid syntax '{}'", syntax.name()),
     };
@@ -2411,7 +2411,7 @@ async fn insert_returning(url: &str) {
                 "int_value" => 1_i64,
                 "bool_value" => match syntax.name() {
                     "sqlite" => Value::from(1_i64),
-                    "postgres" => Value::from(true),
+                    "postgres" | "duckdb_syntax" => Value::from(true),
                     _ => panic!("Invalid syntax '{}'", syntax.name()),
                 },
             }
@@ -2470,7 +2470,7 @@ async fn update(url: &str) {
     let pool = AnyPool::connect(url).await.unwrap();
     let syntax = pool.syntax();
     let cascade = match syntax.name() {
-        "postgres" => " CASCADE",
+        "postgres" | "duckdb_syntax" => " CASCADE",
         "sqlite" => "",
         _ => panic!("Invalid syntax '{}'", syntax.name()),
     };
@@ -2577,7 +2577,7 @@ async fn update_returning(url: &str) {
     let pool = AnyPool::connect(url).await.unwrap();
     let syntax = pool.syntax();
     let cascade = match syntax.name() {
-        "postgres" => " CASCADE",
+        "postgres" | "duckdb_syntax" => " CASCADE",
         "sqlite" => "",
         _ => panic!("Invalid syntax '{}'", syntax.name()),
     };
@@ -2786,7 +2786,7 @@ async fn upsert(url: &str) {
     let pool = AnyPool::connect(url).await.unwrap();
     let syntax = pool.syntax();
     let cascade = match syntax.name() {
-        "postgres" => " CASCADE",
+        "postgres" | "duckdb_syntax" => " CASCADE",
         "sqlite" => "",
         _ => panic!("Invalid syntax '{}'", syntax.name()),
     };
@@ -2899,7 +2899,7 @@ async fn upsert_returning(url: &str) {
     let pool = AnyPool::connect(url).await.unwrap();
     let syntax = pool.syntax();
     let cascade = match syntax.name() {
-        "postgres" => " CASCADE",
+        "postgres" | "duckdb_syntax" => " CASCADE",
         "sqlite" => "",
         _ => panic!("Invalid syntax '{}'", syntax.name()),
     };
@@ -3062,7 +3062,7 @@ async fn import_small(url: &str) {
                 },
             ]
         );
-    } else if pool.syntax().name() == "postgres" {
+    } else if (pool.syntax().name() == "postgres" || pool.syntax().name() == "duckdb_syntax") {
         pool.import_table("tests/data/table1.tsv").await.unwrap();
         let rows = pool.query("SELECT * FROM table1", ()).await.unwrap();
         assert_eq!(
@@ -3157,7 +3157,7 @@ async fn save(url: &str) -> Result<(), Error> {
            alt_numeric_value NUMERIC\
          )",
         cascade = match syntax.name() {
-            "postgres" => " CASCADE",
+            "postgres" | "duckdb_syntax" => " CASCADE",
             "sqlite" => "",
             _ => panic!("Invalid syntax '{}'", syntax.name()),
         }
@@ -3221,7 +3221,7 @@ async fn save(url: &str) -> Result<(), Error> {
                  \talt_int_value\tbool_value\talt_bool_value\tnumeric_value\
                  \talt_numeric_value\nfoo\t\t1.05\t\t1\t\t1\t\t1\t\ngoo\t\t2.05\t\
                  \t2\t\t0\t\t2\t\n",
-            "postgres" =>
+            "postgres" | "duckdb_syntax" =>
                 "text_value\talt_text_value\tfloat_value\talt_float_value\tint_value\t\
                  alt_int_value\tbool_value\talt_bool_value\tnumeric_value\t\
                  alt_numeric_valuefoo\t\\N\t1.05\t\\N\t1\t\\N\tt\t\\N\t1\t\\N\ngoo\t\\N\
@@ -3241,7 +3241,7 @@ async fn save(url: &str) -> Result<(), Error> {
                  ,alt_int_value,bool_value,alt_bool_value,numeric_value\
                  ,alt_numeric_value\nfoo,,1.05,,1,,1,,1,\ngoo,,2.05,\
                  ,2,,0,,2,\n",
-            "postgres" =>
+            "postgres" | "duckdb_syntax" =>
                 "text_value,alt_text_value,float_value,alt_float_value,int_value,\
                  alt_int_value,bool_value,alt_bool_value,numeric_value,\
                  alt_numeric_valuefoo,\\N,1.05,\\N,1,\\N,t,\\N,1,\\N\ngoo,\\N\
@@ -3990,7 +3990,7 @@ async fn sql_type(url: &str) {
     };
 
     match syntax.name() {
-        "postgres" => {
+        "postgres" | "duckdb_syntax" => {
             assert_eq!(gamma_type, ValueType::SmallInteger("smallint".to_string()))
         }
         "sqlite" => assert_eq!(gamma_type, ValueType::BigInteger("smallint".to_string())),

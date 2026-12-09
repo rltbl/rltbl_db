@@ -221,6 +221,9 @@ pub mod libsql;
 #[cfg(feature = "duckdb")]
 pub mod duckdb;
 
+// Duck syntax:
+#[cfg(feature = "duckdb")]
+pub mod duckdb_syntax;
 
 // Macro definitions.
 

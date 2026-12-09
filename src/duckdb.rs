@@ -1,8 +1,8 @@
 //! Driver using duckdb
 
 use crate::{
-    AnyTransaction, Connection, Error, Pool, Query, Row, Rows, Syntax, Value, error::DatabaseError,
-    postgres::PostgresSyntax, sql_parse::validate_table_name,
+    AnyTransaction, Connection, Error, Pool, Query, Row, Rows, Syntax, Value,
+    duckdb_syntax::DuckdbSyntax, error::DatabaseError, sql_parse::validate_table_name,
 };
 
 use async_trait::async_trait;
@@ -13,7 +13,7 @@ use duckdb::{
 use rust_decimal::Decimal;
 use std::{error::Error as _, fmt, str::from_utf8};
 
-// DatabaseError implementations:
+// DatabaseError implementations
 
 impl From<r2d2::Error> for DatabaseError {
     fn from(err: r2d2::Error) -> DatabaseError {
@@ -120,7 +120,7 @@ impl FromSql for Value {
 /// Represents a deadpool-sqlite database connection pool.
 pub struct DuckdbPool {
     pub pool: r2d2::Pool<DuckdbConnectionManager>,
-    syntax: PostgresSyntax,
+    syntax: DuckdbSyntax,
 }
 
 impl fmt::Debug for DuckdbPool {
@@ -150,9 +150,7 @@ impl Query for DuckdbPool {
         let connection = self.pool.get()?;
         let mut stmt = connection.prepare(sql)?;
         let column_count = stmt.column_count();
-        // println!("COLUMN COUNT IS {column_count} FOR SQL: {sql}");
         let params = duckdb::params_from_iter(params.iter());
-        //println!("PARAMS: {params:?}");
         let row_results = stmt.query_map(params, |row| {
             let mut result_row = Row::new();
             for i in 0..column_count {
@@ -243,7 +241,7 @@ impl DuckdbPool {
             anything_else => DuckdbConnectionManager::file(anything_else)?,
         };
         Ok(Self {
-            syntax: PostgresSyntax,
+            syntax: DuckdbSyntax,
             pool: r2d2::Pool::new(manager)?,
         })
     }
@@ -257,7 +255,7 @@ impl DuckdbPool {
 #[derive(Debug)]
 pub struct DuckdbConnection {
     // pub connection: duckdb::Object,
-    syntax: PostgresSyntax,
+    syntax: DuckdbSyntax,
 }
 
 #[async_trait]
