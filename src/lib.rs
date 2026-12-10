@@ -192,6 +192,9 @@ pub mod sqlite;
 /// Built-in Postgres [Syntax] implementation.
 pub mod postgres;
 
+// Duckdb syntax:
+pub mod duckdb_syntax;
+
 /// Utilities for parsing (generic) SQL expressions
 pub mod sql_parse;
 
@@ -220,10 +223,6 @@ pub mod libsql;
 
 #[cfg(feature = "duckdb")]
 pub mod duckdb;
-
-// Duck syntax:
-#[cfg(feature = "duckdb")]
-pub mod duckdb_syntax;
 
 // Macro definitions.
 

@@ -147,41 +147,56 @@ impl Query for DuckdbPool {
 
     /// Implements [Query::query()].
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
+        // First get the results of the query as an iterator:
         let connection = self.pool.get()?;
         let mut stmt = connection.prepare(sql)?;
-        let column_count = stmt.column_count();
         let params = duckdb::params_from_iter(params.iter());
         let row_results = stmt.query_map(params, |row| {
-            let mut result_row = Row::new();
-            for i in 0..column_count {
-                let value = row.get_ref(i)?;
-                let value = Value::column_result(value)?;
-                result_row.map.insert(format!("{i}"), value);
+            let mut row_result = Row::new();
+            // Note that we can't always trust `stmt.column_count()` because that function
+            // reports the wrong number of columns for certain statements such as
+            // UPDATE ... RETURNING
+            // and perhaps others. So we just get as many values as we can find at this step,
+            // and we trust that the call to `stmt.column_names()` below returns all of the
+            // columns, which it seems to do for all of the statements we've tested so far.
+            let mut i = 0;
+            while let Ok(value) = row.get_ref(i) {
+                row_result
+                    .map
+                    .insert(format!("{i}"), Value::column_result(value)?);
+                i += 1;
             }
-            Ok(result_row)
+            Ok(row_result)
         })?;
 
+        // It's annoying, but the column names need to be collected last, because of rust's rules
+        // around the order of mutable and immutable borrows, and they also must only be collected
+        // after the statement has been executed.
         let mut rows = vec![];
         for row_result in row_results {
             rows.push(row_result?);
         }
-
-        // TODO: Try to think of a better solution.
-        // It's annoying, but the column names need to be collected last, because of rust's rules
-        // around the order of mutable and immutable borrows. Maybe there is a better way.
         let mut column_names = vec![];
         for column_name in stmt.column_names() {
-            column_names.push(column_name.to_string());
+            column_names.push(column_name);
         }
         for row in &mut rows {
             for (i, column_name) in column_names.iter().enumerate() {
-                row.map.replace_index(i, column_name.to_string()).map_err(
-                    |(other_index, key)| {
-                        DatabaseError::Error(format!(
-                            "Key: {key} already exists at index: {other_index}."
-                        ))
-                    },
-                )?;
+                // Above, we inserted values in the index map using a numeric identifier.
+                // Here, we first remove it from its old position in the map, and then
+                // re-insert it using its proper column name.
+                match row.map.shift_remove(&i.to_string()) {
+                    Some(value) => {
+                        if let Some(_) = row.map.insert(column_name.to_string(), value) {
+                            // This should be impossible by construction, but we return an
+                            // error just in case that assumption is somehow wrong.
+                            return Err(Error::DataError(format!(
+                                "Column name {column_name} already exists in row."
+                            )));
+                        }
+                    }
+                    None => return Err(Error::DataError(format!("No key: {i} to remove."))),
+                };
             }
         }
 
@@ -191,28 +206,31 @@ impl Query for DuckdbPool {
     /// Implements [Query::can_copy_in()]. Returns true if the given filename ends
     /// (case-insensitively) with '.csv'.
     fn can_copy_in(&self, _filename: &str) -> bool {
-        todo!()
+        false
     }
 
     /// Implements [Query::copy_in()]
     async fn copy_in(&self, _table: &str, _filename: &str) -> Result<(), Error> {
-        todo!()
+        unimplemented!()
     }
 
     /// Implements [Query::drop_table()].
     async fn drop_table(&self, table: &str) -> Result<(), Error> {
         let table = validate_table_name(table)?;
 
-        // Drop the table:
-        self.execute(&format!(r#"DROP TABLE IF EXISTS "{table}""#), &[])
+        self.execute(&format!(r#"DROP TABLE IF EXISTS "{table}" CASCADE"#), &[])
             .await?;
-
         Ok(())
     }
 
     /// Implements [Query::drop_view()]
     async fn drop_view(&self, _view: &str) -> Result<(), Error> {
-        todo!()
+        let view = validate_table_name(view)?;
+
+        // Drop the view:
+        self.execute(&format!(r#"DROP VIEW IF EXISTS "{view}" CASCADE"#), &[])
+            .await?;
+        Ok(())
     }
 }
 

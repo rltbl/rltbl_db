@@ -44,6 +44,8 @@ use crate::{
     values,
 };
 
+use crate::duckdb_syntax;
+
 // The maximum number of rows to insert at a time when using the batch_insert() method.
 static BATCH_INSERT_SIZE: usize = 100;
 
@@ -257,6 +259,7 @@ impl AnyPool {
         let max_params = match self.syntax().name() {
             "sqlite" => sqlite::MAX_PARAMS_SQLITE,
             "postgres" => postgres::MAX_PARAMS_POSTGRES,
+            "duckdb_syntax" => duckdb_syntax::MAX_PARAMS_DUCKDB,
             _ => {
                 return Err(Error::InputError(format!(
                     "Invalid syntax: {}",
@@ -290,6 +293,7 @@ impl AnyPool {
         let max_params = match self.syntax().name() {
             "sqlite" => sqlite::MAX_PARAMS_SQLITE,
             "postgres" => postgres::MAX_PARAMS_POSTGRES,
+            "duckdb_syntax" => duckdb_syntax::MAX_PARAMS_DUCKDB,
             _ => {
                 return Err(Error::InputError(format!(
                     "Invalid syntax: {}",
@@ -322,6 +326,7 @@ impl AnyPool {
         let max_params = match self.syntax().name() {
             "sqlite" => sqlite::MAX_PARAMS_SQLITE,
             "postgres" => postgres::MAX_PARAMS_POSTGRES,
+            "duckdb_syntax" => duckdb_syntax::MAX_PARAMS_DUCKDB,
             _ => {
                 return Err(Error::InputError(format!(
                     "Invalid syntax: {}",
@@ -355,6 +360,7 @@ impl AnyPool {
         let max_params = match self.syntax().name() {
             "sqlite" => sqlite::MAX_PARAMS_SQLITE,
             "postgres" => postgres::MAX_PARAMS_POSTGRES,
+            "duckdb_syntax" => duckdb_syntax::MAX_PARAMS_DUCKDB,
             _ => {
                 return Err(Error::InputError(format!(
                     "Invalid syntax: {}",
@@ -385,6 +391,7 @@ impl AnyPool {
         let max_params = match self.syntax().name() {
             "sqlite" => sqlite::MAX_PARAMS_SQLITE,
             "postgres" => postgres::MAX_PARAMS_POSTGRES,
+            "duckdb_syntax" => duckdb_syntax::MAX_PARAMS_DUCKDB,
             _ => {
                 return Err(Error::InputError(format!(
                     "Invalid syntax: {}",
@@ -418,6 +425,7 @@ impl AnyPool {
         let max_params = match self.syntax().name() {
             "sqlite" => sqlite::MAX_PARAMS_SQLITE,
             "postgres" => postgres::MAX_PARAMS_POSTGRES,
+            "duckdb_syntax" => duckdb_syntax::MAX_PARAMS_DUCKDB,
             _ => {
                 return Err(Error::InputError(format!(
                     "Invalid syntax: {}",
@@ -1763,7 +1771,7 @@ impl AnyPool {
                 // In the CTE we generate for UPDATE statements, tokio-postgres can't infer the
                 // types of the VALUES, so we explicitly cast them.
                 if *edit_type == EditType::Update
-                    && self.syntax().name() == "postgres"
+                    && (self.syntax().name() == "postgres" || self.syntax().name() == "duckdb_syntax")
                 // We only need to cast the first value row. The rest are inferred by Postgres:
                     && lines_to_bind.len() == 0
                 {

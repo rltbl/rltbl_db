@@ -58,8 +58,8 @@ impl Syntax for PostgresSyntax {
     fn columns_sql(&self, table: &str) -> (String, [Value; 1]) {
         (
             r#"SELECT
-                 "columns"."column_name"::TEXT,
-                 "columns"."data_type"::TEXT
+                 "columns"."column_name"::TEXT AS "column_name",
+                 "columns"."data_type"::TEXT AS "data_type"
                FROM
                  "information_schema"."columns" "columns"
                WHERE
@@ -78,7 +78,7 @@ impl Syntax for PostgresSyntax {
     /// Implements [Syntax::primary_keys_sql()].
     fn primary_keys_sql(&self, table: &str) -> (String, [Value; 1]) {
         (
-            r#"SELECT "kcu"."column_name"
+            r#"SELECT "kcu"."column_name" AS "column_name"
                FROM "information_schema"."table_constraints" "tco"
                JOIN "information_schema"."key_column_usage" "kcu"
                  ON "kcu"."constraint_name" = "tco"."constraint_name"

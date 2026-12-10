@@ -6,7 +6,7 @@ use crate::{Column, Error, Syntax, Value, ValueType, values};
 
 /// Duckdb supports vastly more parameters than this in principle, but queries become more
 /// expensive as the number of parameters increases. We are setting a relatively low maximum value
-/// here that matches the number permitted by SQLite.
+/// here that matches the maximum number of parameters permitted by SQLite.
 pub static MAX_PARAMS_DUCKDB: usize = 32766;
 
 /// The identifying name of [this syntax](DuckdbSyntax).
@@ -31,7 +31,8 @@ impl Syntax for DuckdbSyntax {
     /// Note that the Duckdb datatypes mostly mirror the Postgres datatypes, at least for most
     /// of the important ones. But there are the following differences:
     /// 1. There is no SERIAL type in Duckdb.
-    /// 2. DOUBLE and DOUBLE PRECISION are both accepted in Duckdb but not in Postgres.
+    /// 2. DOUBLE and DOUBLE PRECISION are both accepted in Duckdb but only DOUBLE PRECISION
+    ///    is accepted in Postgres.
     /// 3. Postgres supports further types like CIRCLE, etc., which are not supported in Duckdb.
     fn sql_type(&self, name: &str) -> Result<ValueType, Error> {
         let name = name.to_uppercase();
@@ -62,8 +63,8 @@ impl Syntax for DuckdbSyntax {
     fn columns_sql(&self, table: &str) -> (String, [Value; 1]) {
         (
             r#"SELECT
-                 "columns"."column_name"::TEXT,
-                 "columns"."data_type"::TEXT
+                 "columns"."column_name"::TEXT AS "column_name",
+                 "columns"."data_type"::TEXT AS "data_type"
                FROM
                  "information_schema"."columns" "columns"
                WHERE
@@ -77,7 +78,7 @@ impl Syntax for DuckdbSyntax {
     /// Implements [Syntax::primary_keys_sql()].
     fn primary_keys_sql(&self, table: &str) -> (String, [Value; 1]) {
         (
-            r#"SELECT "kcu"."column_name"
+            r#"SELECT "kcu"."column_name" AS "column_name"
                FROM "information_schema"."table_constraints" "tco"
                JOIN "information_schema"."key_column_usage" "kcu"
                  ON "kcu"."constraint_name" = "tco"."constraint_name"
@@ -185,12 +186,7 @@ impl Syntax for DuckdbSyntax {
             format!(
                 r#"SELECT 'CREATE VIEW "{view}" AS '||"definition" AS "sql"
                    FROM "pg_views"
-                   WHERE "viewname" = $1
-                   AND "schemaname" IN (
-                     SELECT REGEXP_SPLIT_TO_TABLE("setting", ', ')
-                     FROM "pg_settings"
-                     WHERE "name" = 'search_path'
-                   )"#
+                   WHERE "viewname" = $1"#
             ),
             values![view],
         )

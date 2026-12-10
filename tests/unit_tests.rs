@@ -2213,22 +2213,29 @@ async fn input_params(url: &str) {
 }
 
 #[tokio::test]
-async fn test_drop_table() {
+async fn test_drop_with_cascade() {
     #[cfg(feature = "rusqlite")]
-    drop_table(":memory:").await;
+    drop_with_cascade(":memory:").await;
     #[cfg(feature = "tokio-postgres")]
-    drop_table("postgresql:///rltbl_db").await;
+    drop_with_cascade("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
-    drop_table(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // drop_table(":memory:").await;
+    drop_with_cascade(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    drop_with_cascade(":memory:").await;
 }
 
-async fn drop_table(url: &str) {
+async fn drop_with_cascade(url: &str) {
     let pool = AnyPool::connect(url).await.unwrap();
     let syntax = pool.syntax();
     let cascade = match syntax.name() {
-        "postgres" | "duckdb_syntax" => " CASCADE",
+        "duckdb_syntax" => {
+            println!(
+                "Warning: drop_with_cascade() not supported for {}",
+                syntax.name()
+            );
+            return;
+        }
+        "postgres" => " CASCADE",
         "sqlite" => "",
         _ => panic!("Invalid syntax '{}'", syntax.name()),
     };
@@ -2238,20 +2245,27 @@ async fn drop_table(url: &str) {
         "DROP TABLE IF EXISTS {table1}{cascade};\
          DROP TABLE IF EXISTS {table2}{cascade};\
          CREATE TABLE {table1} (\
-         foo TEXT PRIMARY KEY\
+             foo TEXT PRIMARY KEY\
          );\
          CREATE TABLE {table2} (\
-         foo TEXT REFERENCES {table1}(foo)\
+             foo TEXT REFERENCES {table1}(foo)\
          );",
     ))
     .await
     .unwrap();
 
     let columns = pool.columns(table1).await.unwrap();
+    #[cfg(not(feature = "duckdb"))]
     assert_eq!(
         columns,
         IndexMap::from([("foo".to_owned(), "text".to_owned())])
     );
+    #[cfg(feature = "duckdb")]
+    assert_eq!(
+        columns,
+        IndexMap::from([("foo".to_owned(), "varchar".to_owned())])
+    );
+
     pool.drop_table(table1).await.unwrap();
 
     match pool.columns(table1).await {
@@ -2271,8 +2285,8 @@ async fn test_insert() {
     insert("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     insert(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // insert(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    insert(":memory:").await;
 }
 
 async fn insert(url: &str) {
@@ -2356,8 +2370,8 @@ async fn test_insert_returning() {
     insert_returning("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     insert_returning(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // insert_returning(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    insert_returning(":memory:").await;
 }
 
 async fn insert_returning(url: &str) {
@@ -2465,8 +2479,8 @@ async fn test_update() {
     update("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     update(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // update(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    update(":memory:").await;
 }
 
 async fn update(url: &str) {
@@ -2572,8 +2586,8 @@ async fn test_update_returning() {
     update_returning("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     update_returning(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // update_returning(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    update_returning(":memory:").await;
 }
 
 async fn update_returning(url: &str) {
@@ -2781,8 +2795,8 @@ async fn test_upsert() {
     upsert("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     upsert(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // upsert(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    upsert(":memory:").await;
 }
 
 async fn upsert(url: &str) {
@@ -2894,8 +2908,8 @@ async fn test_upsert_returning() {
     upsert_returning("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     upsert_returning(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // upsert_returning(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    upsert_returning(":memory:").await;
 }
 
 async fn upsert_returning(url: &str) {
@@ -3005,8 +3019,8 @@ async fn test_import_small() {
     import_small("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     import_small(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // import_small(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    import_small(":memory:").await;
 }
 
 async fn import_small(url: &str) {
@@ -3126,8 +3140,8 @@ async fn test_save() {
     save("postgresql:///rltbl_db").await.unwrap();
     #[cfg(feature = "libsql")]
     save(":memory:").await.unwrap();
-    // #[cfg(feature = "duckdb")]
-    // save(":memory:").await.unwrap();
+    #[cfg(feature = "duckdb")]
+    save(":memory:").await.unwrap();
 }
 
 async fn save(url: &str) -> Result<(), Error> {
@@ -3224,11 +3238,15 @@ async fn save(url: &str) -> Result<(), Error> {
                  \talt_int_value\tbool_value\talt_bool_value\tnumeric_value\
                  \talt_numeric_value\nfoo\t\t1.05\t\t1\t\t1\t\t1\t\ngoo\t\t2.05\t\
                  \t2\t\t0\t\t2\t\n",
-            "postgres" | "duckdb_syntax" =>
+            "postgres" =>
                 "text_value\talt_text_value\tfloat_value\talt_float_value\tint_value\t\
                  alt_int_value\tbool_value\talt_bool_value\tnumeric_value\t\
                  alt_numeric_valuefoo\t\\N\t1.05\t\\N\t1\t\\N\tt\t\\N\t1\t\\N\ngoo\t\\N\
                  \t2.05\t\\N\t2\t\\N\tf\t\\N\t2\t\\N\n",
+            "duckdb_syntax" =>
+                "text_value\talt_text_value\tfloat_value\talt_float_value\tint_value\t\
+                 alt_int_value\tbool_value\talt_bool_value\tnumeric_value\talt_numeric_value\
+                 \nfoo\t\t1.05\t\t1\t\ttrue\t\t1\t\ngoo\t\t2.05\t\t2\t\tfalse\t\t2\t\n",
             _ => panic!("Invalid syntax: {}", syntax.name()),
         }
     );
@@ -3244,11 +3262,15 @@ async fn save(url: &str) -> Result<(), Error> {
                  ,alt_int_value,bool_value,alt_bool_value,numeric_value\
                  ,alt_numeric_value\nfoo,,1.05,,1,,1,,1,\ngoo,,2.05,\
                  ,2,,0,,2,\n",
-            "postgres" | "duckdb_syntax" =>
+            "postgres" =>
                 "text_value,alt_text_value,float_value,alt_float_value,int_value,\
                  alt_int_value,bool_value,alt_bool_value,numeric_value,\
                  alt_numeric_valuefoo,\\N,1.05,\\N,1,\\N,t,\\N,1,\\N\ngoo,\\N\
                  ,2.05,\\N,2,\\N,f,\\N,2,\\N\n",
+            "duckdb_syntax" =>
+                "text_value,alt_text_value,float_value,alt_float_value,int_value,alt_int_value,\
+                 bool_value,alt_bool_value,numeric_value,alt_numeric_value\nfoo,,1.05,,1,,true,\
+                 ,1,\ngoo,,2.05,,2,,false,,2,\n",
             _ => panic!("Invalid syntax: {}", syntax.name()),
         }
     );
@@ -3266,8 +3288,10 @@ async fn test_transaction() {
     transaction("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     transaction(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // transaction(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    {
+        println!("TODO");
+    }
 }
 
 async fn transaction(url: &str) {
@@ -3355,7 +3379,6 @@ async fn transaction(url: &str) {
         .await
         .expect("Error counting rows");
 
-    println!("ROWS: {rows:#?}");
     assert_eq!(rows.rows.len(), 2, "count rows after");
 }
 
@@ -3395,16 +3418,10 @@ async fn test_caching() {
             view_caching(&mut pool, strategy).await;
         }
     }
-    // #[cfg(feature = "duckdb")]
-    // {
-    //     let mut pool = AnyPool::connect(":memory:").await.unwrap();
-    //     for caching_strategy in &all_strategies {
-    //         table_caching(&mut pool, &caching_strategy).await;
-    //     }
-    //     for strategy in &all_strategies {
-    //         view_caching(&mut pool, strategy).await;
-    //     }
-    // }
+    #[cfg(feature = "duckdb")]
+    {
+        println!("TODO");
+    }
 }
 
 async fn table_caching(pool: &mut AnyPool, strategy: &CachingStrategy) {
@@ -3953,8 +3970,8 @@ async fn test_sql_type() {
     sql_type("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
     sql_type(":memory:").await;
-    // #[cfg(feature = "duckdb")]
-    // sql_type(":memory:").await;
+    #[cfg(feature = "duckdb")]
+    sql_type(":memory:").await;
 }
 
 async fn sql_type(url: &str) {
