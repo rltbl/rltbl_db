@@ -37,14 +37,12 @@ use crate::{
         CachingStrategy, MemoryQueryCache, MemoryQueryCacheKey, MemoryQueryCacheValue,
         MemoryTableCache, MetaCache, QUERY_CACHE_TABLE, TABLE_CACHE_TABLE,
     },
-    postgres,
+    duckdb_syntax, postgres,
     sql_parse::{self, get_accessed_tables, validate_table_name},
     sqlite,
     value::IntoValues,
     values,
 };
-
-use crate::duckdb_syntax;
 
 // The maximum number of rows to insert at a time when using the batch_insert() method.
 static BATCH_INSERT_SIZE: usize = 100;

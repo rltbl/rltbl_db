@@ -18,14 +18,11 @@ async fn get_root(State(pool): State<Arc<AnyPool>>) -> impl IntoResponse {
 }
 
 async fn run_axum(url: &str) {
-    if 1 == 1 {
-        return;
-    }
     let pool = AnyPool::connect(url).await.unwrap();
     let kind = pool.syntax().name();
     let cascade = match kind.to_string().as_str() {
         "sqlite" => "",
-        "postgres" => " CASCADE",
+        "postgres" | "duckdb_syntax" => " CASCADE",
         _ => panic!("Invalid kind: '{}'", pool.syntax().name()),
     };
     pool.execute_batch(&format!(
@@ -74,5 +71,7 @@ async fn test_axum() {
     #[cfg(feature = "tokio-postgres")]
     run_axum("postgresql:///rltbl_db").await;
     #[cfg(feature = "libsql")]
+    run_axum(":memory:").await;
+    #[cfg(feature = "duckdb")]
     run_axum(":memory:").await;
 }

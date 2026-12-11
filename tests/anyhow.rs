@@ -3,9 +3,6 @@ use rltbl_db::{AnyPool, Rows};
 
 #[tokio::test]
 async fn test_anyhow() {
-    if 1 == 1 {
-        return;
-    }
     let pool = AnyPool::connect(":memory:").await.unwrap();
     let rows = query(pool).await.expect("Error getting rows");
     let value: u64 = rows

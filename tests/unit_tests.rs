@@ -3079,7 +3079,7 @@ async fn import_small(url: &str) {
                 },
             ]
         );
-    } else if (pool.syntax().name() == "postgres" || pool.syntax().name() == "duckdb_syntax") {
+    } else if pool.syntax().name() == "postgres" || pool.syntax().name() == "duckdb_syntax" {
         pool.import_table("tests/data/table1.tsv").await.unwrap();
         let rows = pool.query("SELECT * FROM table1", ()).await.unwrap();
         assert_eq!(

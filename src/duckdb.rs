@@ -169,9 +169,9 @@ impl Query for DuckdbPool {
             Ok(row_result)
         })?;
 
-        // It's annoying, but the column names need to be collected last, because of rust's rules
-        // around the order of mutable and immutable borrows, and they also must only be collected
-        // after the statement has been executed.
+        // It's annoying, but the column names need can only be collected after the statement
+        // has been fully executed, which doesn't happen until after all of the calls to "?"
+        // below.
         let mut rows = vec![];
         for row_result in row_results {
             rows.push(row_result?);
@@ -182,9 +182,9 @@ impl Query for DuckdbPool {
         }
         for row in &mut rows {
             for (i, column_name) in column_names.iter().enumerate() {
-                // Above, we inserted values in the index map using a numeric identifier.
-                // Here, we first remove it from its old position in the map, and then
-                // re-insert it using its proper column name.
+                // Above, we inserted each value into the map using the numeric identifier i.
+                // Here, we first remove that entry from the map, and then re-insert its
+                // value (without cloning or copying it) using the column name as its new key.
                 match row.map.shift_remove(&i.to_string()) {
                     Some(value) => {
                         if let Some(_) = row.map.insert(column_name.to_string(), value) {
@@ -197,6 +197,13 @@ impl Query for DuckdbPool {
                     }
                     None => return Err(Error::DataError(format!("No key: {i} to remove."))),
                 };
+            }
+            if row.map.len() != column_names.len() {
+                return Err(Error::DataError(format!(
+                    "Mismatch between row length and column length: {} != {}",
+                    row.map.len(),
+                    column_names.len()
+                )));
             }
         }
 
@@ -224,7 +231,7 @@ impl Query for DuckdbPool {
     }
 
     /// Implements [Query::drop_view()]
-    async fn drop_view(&self, _view: &str) -> Result<(), Error> {
+    async fn drop_view(&self, view: &str) -> Result<(), Error> {
         let view = validate_table_name(view)?;
 
         // Drop the view:
