@@ -6,17 +6,11 @@ SHELL := bash
 
 # Tests
 
-# TODO: Remove this later
-
-.PHONY: test_basic_query
-test_basic_query:
-	cargo test test_basic_query
-
 ## Standard tests
 
-.PHONY: check check_default check_libsql test test_default test_libsql
+.PHONY: check check_default check_libsql check_duckdb test test_default test_libsql test_duckdb
 
-check: check_default check_libsql
+check: check_default check_libsql check_duckdb
 
 check_default:
 	cargo check
@@ -24,10 +18,13 @@ check_default:
 check_libsql:
 	cargo check --no-default-features --features libsql
 
+check_duckdb:
+	cargo check --no-default-features --features duckdb
+
 tests/output:
 	mkdir -p $@
 
-test: test_default test_libsql
+test: test_default test_libsql test_duckdb
 
 test_default: | tests/data/table1.csv tests/output
 	@echo "Running unit tests using default features."
@@ -73,17 +70,21 @@ crate_docs:
 	@echo "Testing documentation comments."
 	RUSTDOCFLAGS="-D warnings" cargo doc
 	RUSTDOCFLAGS="-D warnings" cargo doc --no-default-features --features libsql
+	RUSTDOCFLAGS="-D warnings" cargo doc --no-default-features --features duckdb
 	@echo "Documentation comments are ok."
 
 # Build
 
-.PHONY: build build_libsql
+.PHONY: build build_libsql build_duckdb
 
 build:
 	cargo build
 
 build_libsql:
 	cargo build --no-default-features --features libsql
+
+build_duckdb:
+	cargo build --no-default-features --features duckdb
 
 # Clean
 
