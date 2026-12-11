@@ -115,7 +115,7 @@ pub fn connection_syntax(url: &str) -> Result<Box<dyn Syntax>, Error> {
             {
                 #[cfg(feature = "duckdb")]
                 {
-                    Ok(Box::new(sqlite::SqliteSyntax))
+                    Ok(Box::new(duckdb_syntax::DuckdbSyntax))
                 }
                 #[cfg(not(feature = "duckdb"))]
                 {
