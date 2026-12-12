@@ -31,6 +31,7 @@ tree-sitter = "0.27.2"
 tree-sitter-sequel = "0.3.13"
 tokio = { version = "1.52.3", features = ["full"] }
 duckdb = { version = "1.20001.0", features = ["bundled", "rust_decimal"], optional = true }
+deadpool-runtime = { version = "0.3.1", features = ["tokio_1"], optional = true }
 
 [dev-dependencies]
 anyhow = "1.0.100"
@@ -44,4 +45,4 @@ default = ["rusqlite", "tokio-postgres"]
 rusqlite = ["dep:deadpool-sqlite", "rust_decimal/macros", "futures-util"]
 tokio-postgres = ["dep:deadpool-postgres", "dep:tokio-postgres", "rust_decimal/macros", "futures-util"]
 libsql = ["dep:deadpool-libsql", "rust_decimal/macros", "futures-util"]
-duckdb = ["dep:duckdb", "arrow-schema", "deadpool", "deadpool-sync", "rust_decimal/macros"]
+duckdb = ["dep:duckdb", "arrow-schema", "deadpool", "deadpool-runtime", "deadpool-sync", "rust_decimal/macros"]

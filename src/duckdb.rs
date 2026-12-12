@@ -7,6 +7,8 @@ use crate::{
 
 use async_trait::async_trait;
 use deadpool::managed::{Manager, Metrics, RecycleResult};
+use deadpool_runtime::Runtime;
+use deadpool_sync::{SyncGuard, SyncWrapper};
 use duckdb::types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, Value as DuckdbValue, ValueRef};
 use rust_decimal::Decimal;
 use std::{error::Error as _, fmt, str::from_utf8};
@@ -106,28 +108,44 @@ impl FromSql for Value {
 ///////////////////////////////////////////////////////////////////////////////
 
 struct DuckdbConnectionManager {
-    path: String,
+    // path: String,
 }
 
 impl Manager for DuckdbConnectionManager {
-    type Type = duckdb::Connection;
+    type Type = SyncWrapper<duckdb::Connection>;
     type Error = duckdb::Error;
 
-    async fn create(&self) -> Result<duckdb::Connection, duckdb::Error> {
-        let conn;
+    async fn create(&self) -> Result<Self::Type, Self::Error> {
+        Ok(SyncWrapper::new(Runtime::Tokio1, move || {
+            duckdb::Connection::open_in_memory()
+        })
+        .await
+        .unwrap())
+
+        // TODO: The method below, where we use the Manager's private data, won't work
+        // because of ownership issues. We need to figure out some other way of passing
+        // the path to the Manager. Maybe we could use a Config object?
+        // *** But let's do this later. Try to get everything working with a memory
+        // connection for now.
+
+        /*
         if self.path == ":memory:" {
-            conn = duckdb::Connection::open_in_memory().unwrap();
+            Ok(SyncWrapper::new(Runtime::Tokio1, move || {
+                duckdb::Connection::open_in_memory()
+            })
+            .await
+            .unwrap())
         } else {
-            conn = duckdb::Connection::open(&self.path).unwrap();
+            Ok(SyncWrapper::new(Runtime::Tokio1, move || {
+                duckdb::Connection::open(&self.path)
+            })
+            .await
+            .unwrap())
         }
-        Ok(conn)
+        */
     }
 
-    async fn recycle(
-        &self,
-        _: &mut duckdb::Connection,
-        _: &Metrics,
-    ) -> RecycleResult<duckdb::Error> {
+    async fn recycle(&self, _: &mut Self::Type, _: &Metrics) -> RecycleResult<Self::Error> {
         Ok(())
     }
 }
@@ -157,74 +175,102 @@ impl Query for DuckdbPool {
 
     /// Implements [Query::execute_batch()].
     async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await.unwrap();
-        connection.execute_batch(sql)?;
+        self.pool
+            .get()
+            .await
+            .unwrap()
+            .lock()
+            .and_then(move |connection: SyncGuard<'_, duckdb::Connection>| {
+                connection.execute_batch(sql).unwrap();
+                Ok(())
+            })
+            .unwrap();
         Ok(())
     }
 
     /// Implements [Query::query()].
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
-        // First get the results of the query as an iterator:
-        let connection = self.pool.get().await.unwrap();
-        let mut stmt = connection.prepare(sql)?;
-        let params = duckdb::params_from_iter(params.iter());
-        let row_results = stmt.query_map(params, |row| {
-            let mut row_result = Row::new();
-            // Note that we can't always trust `stmt.column_count()` because that function
-            // reports the wrong number of columns for certain statements such as
-            // UPDATE ... RETURNING
-            // and perhaps others. So we just get as many values as we can find at this step,
-            // and we trust that the call to `stmt.column_names()` below returns all of the
-            // columns, which it seems to do for all of the statements we've tested so far.
-            let mut i = 0;
-            while let Ok(value) = row.get_ref(i) {
-                row_result
-                    .map
-                    .insert(format!("{i}"), Value::column_result(value)?);
-                i += 1;
-            }
-            Ok(row_result)
-        })?;
-
-        // It's annoying, but the column names need can only be collected after the statement
-        // has been fully executed, which doesn't happen until after all of the calls to "?"
-        // below.
-        let mut rows = vec![];
-        for row_result in row_results {
-            rows.push(row_result?);
-        }
-        let mut column_names = vec![];
-        for column_name in stmt.column_names() {
-            column_names.push(column_name);
-        }
-        for row in &mut rows {
-            for (i, column_name) in column_names.iter().enumerate() {
-                // Above, we inserted each value into the map using the numeric identifier i.
-                // Here, we first remove that entry from the map, and then re-insert its
-                // value (without cloning or copying it) using the column name as its new key.
-                match row.map.shift_remove(&i.to_string()) {
-                    Some(value) => {
-                        if let Some(_) = row.map.insert(column_name.to_string(), value) {
-                            // This should be impossible by construction, but we return an
-                            // error just in case that assumption is somehow wrong.
-                            return Err(Error::DataError(format!(
-                                "Column name {column_name} already exists in row."
-                            )));
+        let rows = self
+            .pool
+            .get()
+            .await
+            .unwrap()
+            .lock()
+            .and_then(move |connection: SyncGuard<'_, duckdb::Connection>| {
+                // First get the results of the query as an iterator:
+                let mut stmt = connection.prepare(sql).unwrap();
+                let params = duckdb::params_from_iter(params.iter());
+                let row_results = stmt
+                    .query_map(params, |row| {
+                        let mut row_result = Row::new();
+                        // Note that we can't always trust `stmt.column_count()` because that
+                        // function reports the wrong number of columns for certain statements such
+                        // as
+                        // UPDATE ... RETURNING
+                        // and perhaps others. So we just get as many values as we can find at this
+                        // step, and we trust that the call to `stmt.column_names()` below returns
+                        // all of the columns, which it seems to do for all of the statements
+                        // we've tested so far.
+                        let mut i = 0;
+                        while let Ok(value) = row.get_ref(i) {
+                            row_result
+                                .map
+                                .insert(format!("{i}"), Value::column_result(value)?);
+                            i += 1;
                         }
-                    }
-                    None => return Err(Error::DataError(format!("No key: {i} to remove."))),
-                };
-            }
-            if row.map.len() != column_names.len() {
-                return Err(Error::DataError(format!(
-                    "Mismatch between row length and column length: {} != {}",
-                    row.map.len(),
-                    column_names.len()
-                )));
-            }
-        }
+                        Ok(row_result)
+                    })
+                    .unwrap();
 
-        Ok(Rows { rows })
+                // It's annoying, but the column names need can only be collected after the
+                // statement
+                // has been fully executed, which doesn't happen until after all of the calls
+                // to "?" below.
+                let mut rows = vec![];
+                for row_result in row_results {
+                    rows.push(row_result.unwrap());
+                }
+                let mut column_names = vec![];
+                for column_name in stmt.column_names() {
+                    column_names.push(column_name);
+                }
+                for row in &mut rows {
+                    for (i, column_name) in column_names.iter().enumerate() {
+                        // Above, we inserted each value into the map using the numeric
+                        // identifier i. Here, we first remove that entry from the map, and
+                        // then re-insert its value (without cloning or copying it) using the
+                        // column name as its new key.
+                        match row.map.shift_remove(&i.to_string()) {
+                            Some(value) => {
+                                if let Some(_) = row.map.insert(column_name.to_string(), value) {
+                                    // This should be impossible by construction, but we return
+                                    // an error just in case that assumption is somehow wrong.
+                                    //
+                                    // return Err(Error::DataError(format!(
+                                    panic!("Column name {column_name} already exists in row.");
+                                    // )));
+                                }
+                            }
+                            None => {
+                                //return Err(Error::DataError(format!("No key: {i} to remove.")));
+                                panic!("No key: {i} to remove.");
+                            }
+                        };
+                    }
+                    if row.map.len() != column_names.len() {
+                        //return Err(Error::DataError(format!(
+                        panic!(
+                            "Mismatch between row length and column length: {} != {}",
+                            row.map.len(),
+                            column_names.len()
+                        );
+                        //)));
+                    }
+                }
+                Ok(Rows { rows })
+            })
+            .unwrap();
+        Ok(rows)
     }
 
     /// Implements [Query::can_copy_in()]. Returns true if the given filename ends
@@ -277,10 +323,9 @@ impl Pool for DuckdbPool {
 
 impl DuckdbPool {
     /// Connect to the database at the given URL using rusqlite.
-    pub async fn connect(url: &str) -> Result<Self, Error> {
-        let mgr = DuckdbConnectionManager {
-            path: url.to_string(),
-        };
+    pub async fn connect(_url: &str) -> Result<Self, Error> {
+        // TODO: Actually use the URL.
+        let mgr = DuckdbConnectionManager {};
         Ok(Self {
             syntax: DuckdbSyntax,
             pool: DuckdbPooledConnectionManager::builder(mgr).build().unwrap(),
@@ -295,7 +340,7 @@ impl DuckdbPool {
 /// Represents a SQLite connection.
 #[derive(Debug)]
 pub struct DuckdbConnection {
-    // pub connection: duckdb::Object,
+    // pub connection: deadpool::managed::Object<DuckdbConnectionManager>,
     syntax: DuckdbSyntax,
 }
 
