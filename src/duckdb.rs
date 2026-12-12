@@ -6,24 +6,12 @@ use crate::{
 };
 
 use async_trait::async_trait;
-use duckdb::{
-    DuckdbConnectionManager,
-    types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, Value as DuckdbValue, ValueRef},
-};
+use deadpool::managed::{Manager, Metrics, RecycleResult};
+use duckdb::types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, Value as DuckdbValue, ValueRef};
 use rust_decimal::Decimal;
 use std::{error::Error as _, fmt, str::from_utf8};
 
 // DatabaseError implementations
-
-impl From<r2d2::Error> for DatabaseError {
-    fn from(err: r2d2::Error) -> DatabaseError {
-        DatabaseError::PoolError(format!(
-            "r2d2 Error: '{}', source: '{:?}'",
-            err,
-            err.source()
-        ))
-    }
-}
 
 impl From<duckdb::Error> for DatabaseError {
     fn from(err: duckdb::Error) -> DatabaseError {
@@ -117,9 +105,38 @@ impl FromSql for Value {
 // DuckdbPool
 ///////////////////////////////////////////////////////////////////////////////
 
+struct DuckdbConnectionManager {
+    path: String,
+}
+
+impl Manager for DuckdbConnectionManager {
+    type Type = duckdb::Connection;
+    type Error = duckdb::Error;
+
+    async fn create(&self) -> Result<duckdb::Connection, duckdb::Error> {
+        let conn;
+        if self.path == ":memory:" {
+            conn = duckdb::Connection::open_in_memory().unwrap();
+        } else {
+            conn = duckdb::Connection::open(&self.path).unwrap();
+        }
+        Ok(conn)
+    }
+
+    async fn recycle(
+        &self,
+        _: &mut duckdb::Connection,
+        _: &Metrics,
+    ) -> RecycleResult<duckdb::Error> {
+        Ok(())
+    }
+}
+
+type DuckdbPooledConnectionManager = deadpool::managed::Pool<DuckdbConnectionManager>;
+
 /// Represents a deadpool-sqlite database connection pool.
 pub struct DuckdbPool {
-    pub pool: r2d2::Pool<DuckdbConnectionManager>,
+    pool: DuckdbPooledConnectionManager,
     syntax: DuckdbSyntax,
 }
 
@@ -140,7 +157,7 @@ impl Query for DuckdbPool {
 
     /// Implements [Query::execute_batch()].
     async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
-        let connection = self.pool.get()?;
+        let connection = self.pool.get().await.unwrap();
         connection.execute_batch(sql)?;
         Ok(())
     }
@@ -148,7 +165,7 @@ impl Query for DuckdbPool {
     /// Implements [Query::query()].
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
         // First get the results of the query as an iterator:
-        let connection = self.pool.get()?;
+        let connection = self.pool.get().await.unwrap();
         let mut stmt = connection.prepare(sql)?;
         let params = duckdb::params_from_iter(params.iter());
         let row_results = stmt.query_map(params, |row| {
@@ -261,13 +278,12 @@ impl Pool for DuckdbPool {
 impl DuckdbPool {
     /// Connect to the database at the given URL using rusqlite.
     pub async fn connect(url: &str) -> Result<Self, Error> {
-        let manager = match url {
-            ":memory:" => DuckdbConnectionManager::memory()?,
-            anything_else => DuckdbConnectionManager::file(anything_else)?,
+        let mgr = DuckdbConnectionManager {
+            path: url.to_string(),
         };
         Ok(Self {
             syntax: DuckdbSyntax,
-            pool: r2d2::Pool::new(manager)?,
+            pool: DuckdbPooledConnectionManager::builder(mgr).build().unwrap(),
         })
     }
 }
