@@ -41,6 +41,9 @@ use rltbl_db::rusqlite::RusqlitePool;
 #[cfg(feature = "libsql")]
 use rltbl_db::libsql::LibSQLPool;
 
+#[cfg(feature = "duckdb")]
+use rltbl_db::duckdb::DuckdbPool;
+
 // Type definitions used for serde tests:
 #[derive(Deserialize, Serialize, PartialEq, Debug, Clone)]
 struct BasicStruct {
@@ -5361,6 +5364,26 @@ async fn test_libsql_max_params() -> Result<(), Error> {
     sql.push_str(&values.join(", "));
     pool.execute(&sql, &params).await.unwrap();
     pool.drop_table("text_max_params").await.unwrap();
+
+    Ok(())
+}
+
+// Duckdb:
+
+#[cfg(feature = "duckdb")]
+#[tokio::test]
+async fn test_duckdb_anypool() -> Result<(), Error> {
+    let url = ":memory:";
+    let pool = DuckdbPool::connect(url).await?;
+    let pool: Box<dyn Pool> = Box::new(pool);
+    let pool = AnyPool::from(pool);
+
+    let sql = "SELECT $1, $2";
+    // let values = [1, 2];
+    // let values = vec![1, 2];
+    let values = vec![Value::from(1), Value::from("foo")];
+    let _values = values![1, "foo"];
+    let _rows = pool.query(sql, &values).await?;
 
     Ok(())
 }
