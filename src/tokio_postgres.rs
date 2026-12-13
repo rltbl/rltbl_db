@@ -140,6 +140,7 @@ impl Query for PostgresPool {
     /// Implements [Query::execute_batch()] as a wrapper around
     /// [PostgresConnection::execute_batch()]
     async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
+        // TODO: Just call self.connection() here and elsewhere like in duckdb.
         let connection = self.pool.get().await?;
         let connection = PostgresConnection {
             connection,

@@ -6,7 +6,7 @@ use crate::{
 };
 
 use async_trait::async_trait;
-use deadpool::managed::{Manager, Metrics, RecycleResult};
+use deadpool::managed::{Manager, Metrics, Object, RecycleResult};
 use deadpool_runtime::Runtime;
 use deadpool_sync::{SyncGuard, SyncWrapper};
 use duckdb::types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, Value as DuckdbValue, ValueRef};
@@ -107,7 +107,8 @@ impl FromSql for Value {
 // DuckdbPool
 ///////////////////////////////////////////////////////////////////////////////
 
-struct DuckdbConnectionManager {
+#[derive(Debug)]
+pub struct DuckdbConnectionManager {
     // path: String,
 }
 
@@ -175,10 +176,88 @@ impl Query for DuckdbPool {
 
     /// Implements [Query::execute_batch()].
     async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
-        self.pool
-            .get()
-            .await
-            .unwrap()
+        let connection = self.connection().await.unwrap();
+        connection.execute_batch(sql).await.unwrap();
+        Ok(())
+    }
+
+    /// Implements [Query::query()].
+    async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
+        let connection = self.connection().await.unwrap();
+        let rows = connection.query(sql, params).await.unwrap();
+        Ok(rows)
+    }
+
+    /// Implements [Query::can_copy_in()]. Returns true if the given filename ends
+    /// (case-insensitively) with '.csv'.
+    fn can_copy_in(&self, _filename: &str) -> bool {
+        false
+    }
+
+    /// Implements [Query::copy_in()]
+    async fn copy_in(&self, _table: &str, _filename: &str) -> Result<(), Error> {
+        unimplemented!()
+    }
+
+    /// Implements [Query::drop_table()].
+    async fn drop_table(&self, table: &str) -> Result<(), Error> {
+        let connection = self.connection().await.unwrap();
+        connection.drop_table(table).await
+    }
+
+    /// Implements [Query::drop_view()]
+    async fn drop_view(&self, view: &str) -> Result<(), Error> {
+        let connection = self.connection().await.unwrap();
+        connection.drop_view(view).await
+    }
+}
+
+#[async_trait]
+impl Pool for DuckdbPool {
+    /// Implements [Pool::connection()].
+    async fn connection(&self) -> Result<Box<dyn Connection>, Error> {
+        let connection = self.pool.get().await.unwrap();
+        let connection = DuckdbConnection {
+            connection,
+            syntax: self.syntax,
+        };
+        Ok(Box::new(connection))
+    }
+}
+
+impl DuckdbPool {
+    /// Connect to the database at the given URL using rusqlite.
+    pub async fn connect(_url: &str) -> Result<Self, Error> {
+        // TODO: Actually use the URL somehow.
+        let mgr = DuckdbConnectionManager {};
+        Ok(Self {
+            syntax: DuckdbSyntax,
+            pool: DuckdbPooledConnectionManager::builder(mgr).build().unwrap(),
+        })
+    }
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// DuckdbConnection (TODO).
+///////////////////////////////////////////////////////////////////////////////
+
+/// Represents a SQLite connection.
+#[derive(Debug)]
+pub struct DuckdbConnection {
+    pub connection: Object<DuckdbConnectionManager>,
+    syntax: DuckdbSyntax,
+}
+
+#[async_trait]
+impl Query for DuckdbConnection {
+    /// Implements [Query::syntax()]
+    fn syntax(&self) -> &dyn Syntax {
+        &self.syntax
+    }
+
+    /// Implements [Query::execute_batch()]
+    async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
+        self.connection
             .lock()
             .and_then(move |connection: SyncGuard<'_, duckdb::Connection>| {
                 connection.execute_batch(sql).unwrap();
@@ -188,13 +267,10 @@ impl Query for DuckdbPool {
         Ok(())
     }
 
-    /// Implements [Query::query()].
+    /// Implements [Query::query()]
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
         let rows = self
-            .pool
-            .get()
-            .await
-            .unwrap()
+            .connection
             .lock()
             .and_then(move |connection: SyncGuard<'_, duckdb::Connection>| {
                 // First get the results of the query as an iterator:
@@ -273,8 +349,7 @@ impl Query for DuckdbPool {
         Ok(rows)
     }
 
-    /// Implements [Query::can_copy_in()]. Returns true if the given filename ends
-    /// (case-insensitively) with '.csv'.
+    /// Implements [Query::can_copy_in()]
     fn can_copy_in(&self, _filename: &str) -> bool {
         false
     }
@@ -284,7 +359,7 @@ impl Query for DuckdbPool {
         unimplemented!()
     }
 
-    /// Implements [Query::drop_table()].
+    /// Implements [Query::drop_table()]
     async fn drop_table(&self, table: &str) -> Result<(), Error> {
         let table = validate_table_name(table)?;
 
@@ -304,92 +379,10 @@ impl Query for DuckdbPool {
     }
 }
 
-// TODO:
-#[async_trait]
-impl Pool for DuckdbPool {
-    /// Implements [Pool::connection()].
-    async fn connection(&self) -> Result<Box<dyn Connection>, Error> {
-        todo!()
-        /*
-        let connection = self.pool.get().await?;
-        let connection = DuckdbConnection {
-            connection,
-            syntax: self.syntax,
-        };
-        Ok(Box::new(connection))
-         */
-    }
-}
-
-impl DuckdbPool {
-    /// Connect to the database at the given URL using rusqlite.
-    pub async fn connect(_url: &str) -> Result<Self, Error> {
-        // TODO: Actually use the URL.
-        let mgr = DuckdbConnectionManager {};
-        Ok(Self {
-            syntax: DuckdbSyntax,
-            pool: DuckdbPooledConnectionManager::builder(mgr).build().unwrap(),
-        })
-    }
-}
-
-///////////////////////////////////////////////////////////////////////////////
-// DuckdbConnection (TODO).
-///////////////////////////////////////////////////////////////////////////////
-
-/// Represents a SQLite connection.
-#[derive(Debug)]
-pub struct DuckdbConnection {
-    // pub connection: deadpool::managed::Object<DuckdbConnectionManager>,
-    syntax: DuckdbSyntax,
-}
-
-#[async_trait]
-impl Query for DuckdbConnection {
-    /// Implements [Query::syntax()]
-    fn syntax(&self) -> &dyn Syntax {
-        &self.syntax
-    }
-
-    /// Implements [Query::execute_batch()]
-    async fn execute_batch(&self, _sql: &str) -> Result<(), Error> {
-        todo!()
-    }
-
-    /// Implements [Query::query()]
-    async fn query(&self, _sql: &str, _params: &[Value]) -> Result<Rows, Error> {
-        todo!()
-    }
-
-    /// Implements [Query::can_copy_in()]
-    fn can_copy_in(&self, _filename: &str) -> bool {
-        todo!()
-    }
-
-    /// Implements [Query::copy_in()]
-    async fn copy_in(&self, _table: &str, _filename: &str) -> Result<(), Error> {
-        todo!()
-    }
-
-    /// Implements [Query::drop_table()]
-    async fn drop_table(&self, _table: &str) -> Result<(), Error> {
-        todo!()
-    }
-
-    /// Implements [Query::drop_view()]
-    async fn drop_view(&self, _view: &str) -> Result<(), Error> {
-        todo!()
-    }
-}
-
 #[async_trait]
 impl Connection for DuckdbConnection {
     /// Implements [Connection::transaction()]
     async fn transaction(self: Box<DuckdbConnection>) -> Result<AnyTransaction, Error> {
-        todo!()
+        AnyTransaction::begin(self).await
     }
 }
-
-///////////////////////////////////////////////////////////////////////////////
-// Free functions (TODO)
-///////////////////////////////////////////////////////////////////////////////
