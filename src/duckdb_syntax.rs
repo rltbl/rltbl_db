@@ -192,44 +192,34 @@ impl Syntax for DuckdbSyntax {
         )
     }
 
-    /// Implements [Syntax::wrap_trigger_content()].
+    /// Implements [Syntax::wrap_trigger_content].
     fn wrap_trigger_content(
         &self,
         table: &str,
         trigger_basename: &str,
         trigger_content: &str,
     ) -> Result<Vec<String>, Error> {
-        let function_name = format!("clean_{trigger_basename}");
         let ddl = vec![
-            format!(
-                r#"CREATE OR REPLACE FUNCTION "{function_name}"()
-                   RETURNS TRIGGER
-                   LANGUAGE PLPGSQL
-                   AS
-                   $$
-                   BEGIN
-                       {trigger_content}
-                       RETURN NEW;
-                   END;
-                   $$"#
-            ),
             format!(r#"DROP TRIGGER IF EXISTS "{trigger_basename}_after_insert" ON "{table}""#),
             format!(
                 r#"CREATE TRIGGER "{trigger_basename}_after_insert"
                    AFTER INSERT ON "{table}"
-                   EXECUTE FUNCTION "{function_name}"()"#
+                   FOR EACH STATEMENT
+                     {trigger_content}"#
             ),
             format!(r#"DROP TRIGGER IF EXISTS "{trigger_basename}_after_update" ON "{table}""#),
             format!(
                 r#"CREATE TRIGGER "{trigger_basename}_after_update"
                    AFTER UPDATE ON "{table}"
-                   EXECUTE FUNCTION "{function_name}"()"#
+                   FOR EACH STATEMENT
+                     {trigger_content}"#
             ),
             format!(r#"DROP TRIGGER IF EXISTS "{trigger_basename}_after_delete" ON "{table}""#),
             format!(
                 r#"CREATE TRIGGER "{trigger_basename}_after_delete"
                    AFTER DELETE ON "{table}"
-                   EXECUTE FUNCTION "{function_name}"()"#
+                   FOR EACH STATEMENT
+                     {trigger_content}"#
             ),
         ];
         Ok(ddl)

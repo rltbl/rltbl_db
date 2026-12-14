@@ -3817,6 +3817,7 @@ async fn view_caching(pool: &mut AnyPool, strategy: &CachingStrategy) {
     .await
     .unwrap();
 
+    // TODO: The trigger strategy for duckdb fails at this step. Why?
     match strategy {
         CachingStrategy::None => unimplemented!(),
         CachingStrategy::Memory(_) => {
@@ -3876,6 +3877,8 @@ async fn view_caching(pool: &mut AnyPool, strategy: &CachingStrategy) {
         _ => assert_eq!(pool.count_query_cache_rows().await.unwrap(), 3),
     };
 
+    // TODO: When we force the failing assert above to succeed, trigger caching for duckdb
+    // next fails right here.
     pool.insert(
         "test_vcaching_table",
         &["foo", "bar"],
