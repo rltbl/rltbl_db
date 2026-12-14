@@ -3344,7 +3344,7 @@ async fn transaction(url: &str) {
         assert_eq!(rows.rows.len(), 1, "count rows during");
     }
 
-    tx.commit().await.unwrap();
+    tx.rollback().await.unwrap();
 
     // If the url is :memory: make sure to drop the connection first
     // (see the comment right above).
@@ -3357,11 +3357,10 @@ async fn transaction(url: &str) {
         .await
         .expect("Error counting rows");
 
-    assert_eq!(rows.rows.len(), 2, "count rows after");
+    assert_eq!(rows.rows.len(), 1, "count rows after");
 
-    // TODO: Figure out why the rest of the test below does not work for duckdb. It doesn't
-    // seem like it's about falling out of scope per se, since the same problem seems to occur
-    // when we try rolling back the transaction explicitly.
+    // TODO: Figure out why the rest of the test below does not work for duckdb.
+    // It might have something to do with the fact that we are testing against a memory-only db.
     if pool.syntax().name() != "duckdb_syntax" {
         // Create a new transaction, let it go out of scope without committing it, and then
         // verify that it was not committed.
@@ -3376,16 +3375,15 @@ async fn transaction(url: &str) {
                 .query(&format!("SELECT bar FROM {table}"), &[])
                 .await
                 .expect("Error counting rows");
-            assert_eq!(rows.rows.len(), 3, "count rows inside transaction");
+            assert_eq!(rows.rows.len(), 2, "count rows inside transaction");
         }
 
         let rows = pool
             .query(&format!("SELECT bar FROM {table}"), ())
             .await
             .expect("Error counting rows");
-        println!("QUERY WAS RUNNED 11!!!");
 
-        assert_eq!(rows.rows.len(), 2, "count rows after");
+        assert_eq!(rows.rows.len(), 1, "count rows after");
     }
 }
 
