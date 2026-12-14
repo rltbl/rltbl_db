@@ -6,12 +6,15 @@ use crate::{
 };
 
 use async_trait::async_trait;
-use deadpool::managed::{Manager, Metrics, Object, RecycleResult};
+use deadpool::managed::{
+    CreatePoolError, Manager, Metrics, Object, Pool as Deadpool, PoolBuilder, PoolConfig,
+    RecycleResult,
+};
 use deadpool_runtime::Runtime;
 use deadpool_sync::{SyncGuard, SyncWrapper};
 use duckdb::types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, Value as DuckdbValue, ValueRef};
 use rust_decimal::Decimal;
-use std::{error::Error as _, fmt, str::from_utf8};
+use std::{convert::Infallible, error::Error as _, fmt, path::PathBuf, str::from_utf8};
 
 // DatabaseError implementations
 
@@ -104,7 +107,53 @@ impl FromSql for Value {
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// DuckdbPool
+// DuckdbConfig
+///////////////////////////////////////////////////////////////////////////////
+
+#[derive(Clone, Debug, Default)]
+pub struct DuckdbConfig {
+    /// Path to SQLite database file.
+    pub path: PathBuf,
+
+    /// [`Pool`] configuration.
+    pub pool: Option<PoolConfig>,
+}
+
+// TODO:
+impl DuckdbConfig {
+    /// Create a new [`DuckdbConfig`] with the given `path` of SQLite database file.
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            pool: None,
+        }
+    }
+
+    pub fn create_pool(
+        &self,
+        runtime: Runtime,
+    ) -> Result<DuckdbConnectionManager, CreatePoolError<DuckdbConnectionManager>> {
+        todo!()
+    }
+
+    pub fn builder(
+        &self,
+        runtime: Runtime,
+    ) -> Result<PoolBuilder<DuckdbConnectionManager>, ConfigError> {
+        todo!()
+    }
+
+    #[must_use]
+    pub fn get_pool_config(&self) -> PoolConfig {
+        todo!()
+    }
+}
+
+pub type ConfigError = Infallible;
+
+///////////////////////////////////////////////////////////////////////////////
+// DuckdbConnectionManager
 ///////////////////////////////////////////////////////////////////////////////
 
 #[derive(Debug)]
@@ -152,6 +201,10 @@ impl Manager for DuckdbConnectionManager {
 }
 
 type DuckdbPooledConnectionManager = deadpool::managed::Pool<DuckdbConnectionManager>;
+
+///////////////////////////////////////////////////////////////////////////////
+// DuckdbPool
+///////////////////////////////////////////////////////////////////////////////
 
 /// Represents a deadpool-sqlite database connection pool.
 pub struct DuckdbPool {
@@ -229,6 +282,7 @@ impl DuckdbPool {
     /// Connect to the database at the given URL using rusqlite.
     pub async fn connect(_url: &str) -> Result<Self, Error> {
         // TODO: Actually use the URL somehow.
+        // TODO: Make sure to set max_size = 1 for in-memory dbs (see rusqlite.rs).
         let mgr = DuckdbConnectionManager {};
         Ok(Self {
             syntax: DuckdbSyntax,

@@ -199,6 +199,7 @@ impl Syntax for DuckdbSyntax {
         trigger_basename: &str,
         trigger_content: &str,
     ) -> Result<Vec<String>, Error> {
+        // Note: This syntax is different from PostgreSQL.
         let ddl = vec![
             format!(r#"DROP TRIGGER IF EXISTS "{trigger_basename}_after_insert" ON "{table}""#),
             format!(
