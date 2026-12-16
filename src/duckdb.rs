@@ -200,7 +200,7 @@ impl Manager for DuckdbConnectionManager {
     }
 }
 
-type DuckdbPooledConnectionManager = deadpool::managed::Pool<DuckdbConnectionManager>;
+type DuckdbPooledConnectionManager = Deadpool<DuckdbConnectionManager>;
 
 ///////////////////////////////////////////////////////////////////////////////
 // DuckdbPool
@@ -282,11 +282,13 @@ impl DuckdbPool {
     /// Connect to the database at the given URL using rusqlite.
     pub async fn connect(_url: &str) -> Result<Self, Error> {
         // TODO: Actually use the URL somehow.
-        // TODO: Make sure to set max_size = 1 for in-memory dbs (see rusqlite.rs).
         let mgr = DuckdbConnectionManager {};
+        let mut pool = DuckdbPooledConnectionManager::builder(mgr).build().unwrap();
+        // TODO: Only do this resize for memory databases:
+        pool.resize(1);
         Ok(Self {
             syntax: DuckdbSyntax,
-            pool: DuckdbPooledConnectionManager::builder(mgr).build().unwrap(),
+            pool,
         })
     }
 }
