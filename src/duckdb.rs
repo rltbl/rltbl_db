@@ -112,16 +112,15 @@ impl FromSql for Value {
 
 #[derive(Clone, Debug, Default)]
 pub struct DuckdbConfig {
-    /// Path to SQLite database file.
+    /// Path to database file.
     pub path: PathBuf,
 
-    /// [`Pool`] configuration.
+    /// Pool configuration.
     pub pool: Option<PoolConfig>,
 }
 
-// TODO:
 impl DuckdbConfig {
-    /// Create a new [`DuckdbConfig`] with the given `path` of SQLite database file.
+    /// Create a new [DuckdbConfig] with the given `path` of a Duckdb database file.
     #[must_use]
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
@@ -133,20 +132,27 @@ impl DuckdbConfig {
     pub fn create_pool(
         &self,
         runtime: Runtime,
-    ) -> Result<DuckdbConnectionManager, CreatePoolError<DuckdbConnectionManager>> {
-        todo!()
+    ) -> Result<Deadpool<DuckdbConnectionManager>, CreatePoolError<DuckdbConnectionManager>> {
+        self.builder(runtime)
+            .map_err(CreatePoolError::Config)
+            .unwrap()
+            .build()
+            .map_err(CreatePoolError::Build)
     }
 
     pub fn builder(
         &self,
         runtime: Runtime,
     ) -> Result<PoolBuilder<DuckdbConnectionManager>, ConfigError> {
-        todo!()
+        let manager = DuckdbConnectionManager::from_config(self, runtime);
+        Ok(Deadpool::builder(manager)
+            .config(self.get_pool_config())
+            .runtime(runtime))
     }
 
     #[must_use]
     pub fn get_pool_config(&self) -> PoolConfig {
-        todo!()
+        self.pool.unwrap_or_default()
     }
 }
 
@@ -158,7 +164,8 @@ pub type ConfigError = Infallible;
 
 #[derive(Debug)]
 pub struct DuckdbConnectionManager {
-    // path: String,
+    config: DuckdbConfig,
+    runtime: Runtime,
 }
 
 impl Manager for DuckdbConnectionManager {
@@ -166,37 +173,26 @@ impl Manager for DuckdbConnectionManager {
     type Error = duckdb::Error;
 
     async fn create(&self) -> Result<Self::Type, Self::Error> {
-        Ok(SyncWrapper::new(Runtime::Tokio1, move || {
-            duckdb::Connection::open_in_memory()
-        })
-        .await
-        .unwrap())
-
-        // TODO: The method below, where we use the Manager's private data, won't work
-        // because of ownership issues. We need to figure out some other way of passing
-        // the path to the Manager. Maybe we could use a Config object?
-        // *** But let's do this later. Try to get everything working with a memory
-        // connection for now.
-
-        /*
-        if self.path == ":memory:" {
-            Ok(SyncWrapper::new(Runtime::Tokio1, move || {
-                duckdb::Connection::open_in_memory()
-            })
-            .await
-            .unwrap())
+        let path = self.config.path.clone();
+        if *path == *":memory:" {
+            SyncWrapper::new(self.runtime, move || duckdb::Connection::open_in_memory()).await
         } else {
-            Ok(SyncWrapper::new(Runtime::Tokio1, move || {
-                duckdb::Connection::open(&self.path)
-            })
-            .await
-            .unwrap())
+            SyncWrapper::new(self.runtime, move || duckdb::Connection::open(path)).await
         }
-        */
     }
 
     async fn recycle(&self, _: &mut Self::Type, _: &Metrics) -> RecycleResult<Self::Error> {
         Ok(())
+    }
+}
+
+impl DuckdbConnectionManager {
+    #[must_use]
+    pub fn from_config(config: &DuckdbConfig, runtime: Runtime) -> Self {
+        Self {
+            config: config.clone(),
+            runtime,
+        }
     }
 }
 
@@ -280,12 +276,15 @@ impl Pool for DuckdbPool {
 
 impl DuckdbPool {
     /// Connect to the database at the given URL using rusqlite.
-    pub async fn connect(_url: &str) -> Result<Self, Error> {
-        // TODO: Actually use the URL somehow.
-        let mgr = DuckdbConnectionManager {};
-        let mut pool = DuckdbPooledConnectionManager::builder(mgr).build().unwrap();
-        // TODO: Only do this resize for memory databases:
-        pool.resize(1);
+    pub async fn connect(url: &str) -> Result<Self, Error> {
+        let mgr = DuckdbConnectionManager {
+            config: DuckdbConfig::new(url),
+            runtime: Runtime::Tokio1,
+        };
+        let pool = DuckdbPooledConnectionManager::builder(mgr).build().unwrap();
+        if url == ":memory:" {
+            pool.resize(1);
+        }
         Ok(Self {
             syntax: DuckdbSyntax,
             pool,
