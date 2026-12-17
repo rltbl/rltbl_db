@@ -7,21 +7,51 @@ use crate::{
 
 use async_trait::async_trait;
 use deadpool::managed::{
-    CreatePoolError, Manager, Metrics, Object, Pool as Deadpool, PoolBuilder, PoolConfig,
-    RecycleResult,
+    BuildError, CreatePoolError, Manager, Metrics, Object, Pool as Deadpool, PoolBuilder,
+    PoolConfig, PoolError, RecycleResult,
 };
 use deadpool_runtime::Runtime;
 use deadpool_sync::{SyncGuard, SyncWrapper};
 use duckdb::types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, Value as DuckdbValue, ValueRef};
 use rust_decimal::Decimal;
-use std::{convert::Infallible, error::Error as _, fmt, path::PathBuf, str::from_utf8};
+use std::{error::Error as _, fmt, path::PathBuf, str::from_utf8};
 
 // DatabaseError implementations
 
 impl From<duckdb::Error> for DatabaseError {
     fn from(err: duckdb::Error) -> DatabaseError {
         DatabaseError::Error(format!(
-            "duckdb Error: '{}', source: '{:?}'",
+            "duckdb::Error: '{}', source: '{:?}'",
+            err,
+            err.source()
+        ))
+    }
+}
+
+impl From<CreatePoolError<!>> for DatabaseError {
+    fn from(err: CreatePoolError<!>) -> DatabaseError {
+        DatabaseError::Error(format!(
+            "CreatePoolError: '{}', source: '{:?}'",
+            err,
+            err.source()
+        ))
+    }
+}
+
+impl From<PoolError<duckdb::Error>> for DatabaseError {
+    fn from(err: PoolError<duckdb::Error>) -> DatabaseError {
+        DatabaseError::Error(format!(
+            "PoolError: '{}', source: '{:?}'",
+            err,
+            err.source()
+        ))
+    }
+}
+
+impl From<BuildError> for DatabaseError {
+    fn from(err: BuildError) -> DatabaseError {
+        DatabaseError::Error(format!(
+            "PoolError: '{}', source: '{:?}'",
             err,
             err.source()
         ))
@@ -132,22 +162,18 @@ impl DuckdbConfig {
     pub fn create_pool(
         &self,
         runtime: Runtime,
-    ) -> Result<Deadpool<DuckdbConnectionManager>, CreatePoolError<DuckdbConnectionManager>> {
+    ) -> Result<Deadpool<DuckdbConnectionManager>, Error> {
         self.builder(runtime)
-            .map_err(CreatePoolError::Config)
-            .unwrap()
             .build()
             .map_err(CreatePoolError::Build)
+            .map_err(|err| Error::DatabaseError(err.into()))
     }
 
-    pub fn builder(
-        &self,
-        runtime: Runtime,
-    ) -> Result<PoolBuilder<DuckdbConnectionManager>, ConfigError> {
+    pub fn builder(&self, runtime: Runtime) -> PoolBuilder<DuckdbConnectionManager> {
         let manager = DuckdbConnectionManager::from_config(self, runtime);
-        Ok(Deadpool::builder(manager)
+        Deadpool::builder(manager)
             .config(self.get_pool_config())
-            .runtime(runtime))
+            .runtime(runtime)
     }
 
     #[must_use]
@@ -155,8 +181,6 @@ impl DuckdbConfig {
         self.pool.unwrap_or_default()
     }
 }
-
-pub type ConfigError = Infallible;
 
 ///////////////////////////////////////////////////////////////////////////////
 // DuckdbConnectionManager
@@ -225,15 +249,15 @@ impl Query for DuckdbPool {
 
     /// Implements [Query::execute_batch()].
     async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
-        let connection = self.connection().await.unwrap();
-        connection.execute_batch(sql).await.unwrap();
+        let connection = self.connection().await?;
+        connection.execute_batch(sql).await?;
         Ok(())
     }
 
     /// Implements [Query::query()].
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
-        let connection = self.connection().await.unwrap();
-        let rows = connection.query(sql, params).await.unwrap();
+        let connection = self.connection().await?;
+        let rows = connection.query(sql, params).await?;
         Ok(rows)
     }
 
@@ -250,13 +274,13 @@ impl Query for DuckdbPool {
 
     /// Implements [Query::drop_table()].
     async fn drop_table(&self, table: &str) -> Result<(), Error> {
-        let connection = self.connection().await.unwrap();
+        let connection = self.connection().await?;
         connection.drop_table(table).await
     }
 
     /// Implements [Query::drop_view()]
     async fn drop_view(&self, view: &str) -> Result<(), Error> {
-        let connection = self.connection().await.unwrap();
+        let connection = self.connection().await?;
         connection.drop_view(view).await
     }
 }
@@ -265,7 +289,7 @@ impl Query for DuckdbPool {
 impl Pool for DuckdbPool {
     /// Implements [Pool::connection()].
     async fn connection(&self) -> Result<Box<dyn Connection>, Error> {
-        let connection = self.pool.get().await.unwrap();
+        let connection = self.pool.get().await?;
         let connection = DuckdbConnection {
             connection,
             syntax: self.syntax,
@@ -281,7 +305,7 @@ impl DuckdbPool {
             config: DuckdbConfig::new(url),
             runtime: Runtime::Tokio1,
         };
-        let pool = DuckdbPooledConnectionManager::builder(mgr).build().unwrap();
+        let pool = DuckdbPooledConnectionManager::builder(mgr).build()?;
         if url == ":memory:" {
             pool.resize(1);
         }
@@ -318,7 +342,7 @@ impl Query for DuckdbConnection {
                 connection.execute_batch(sql).unwrap();
                 Ok(())
             })
-            .unwrap();
+            .map_err(|err| DatabaseError::Error(err.to_string()))?;
         Ok(())
     }
 
@@ -400,7 +424,7 @@ impl Query for DuckdbConnection {
                 }
                 Ok(Rows { rows })
             })
-            .unwrap();
+            .map_err(|err| DatabaseError::Error(err.to_string()))?;
         Ok(rows)
     }
 
