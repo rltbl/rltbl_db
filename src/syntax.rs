@@ -118,6 +118,14 @@ pub trait Syntax: std::fmt::Debug {
         let view = sql_parse::validate_table_name(view)?;
         let get_epoch_now = self.get_epoch_time_sql();
         let trigger_basename = format!("{table}_{view}");
+        // TODO: Duckdb seems to have a problem with multi-statement trigger bodies.
+        // We need to either figure out how to wrap the code inside a BEGIN and END block,
+        // or else maybe we can create two separate triggers.
+        // Note that duckdb's docs say:
+        //   A table can have multiple triggers for the same event, as long as they have the
+        //   same granularity (see Limitations). They fire in the order in which they were created.
+        // So using two triggers seems like it should work in principle.
+        // However a first attempt didn't work - try again to be sure.
         let trigger_content = format!(
             r#"INSERT INTO "{TABLE_CACHE_TABLE}"
                ("table", "last_modified")

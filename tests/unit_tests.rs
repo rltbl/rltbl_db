@@ -3425,25 +3425,18 @@ async fn test_caching() {
     }
     #[cfg(feature = "duckdb")]
     {
-        let mut pool = AnyPool::connect(":memory:").await.unwrap();
-
-        // TODO: Remove this shadow variable once trigger is fixed.
-        let all_strategies = [
-            "truncate_all",
-            "truncate",
-            // TODO: Get this to work.
-            // "trigger",
-            "memory:5",
-        ]
-        .iter()
-        .map(|strategy| CachingStrategy::from_str(strategy).unwrap())
-        .collect::<Vec<_>>();
+        // let mut pool = AnyPool::connect(":memory:").await.unwrap();
+        let mut pool = AnyPool::connect("caching_test.db").await.unwrap();
 
         for caching_strategy in &all_strategies {
             table_caching(&mut pool, &caching_strategy).await;
         }
         for strategy in &all_strategies {
-            view_caching(&mut pool, strategy).await;
+            // TODO: Get the trigger strategy to work for view caching.
+            // Remove this if-statement when done.
+            if *strategy != CachingStrategy::Trigger {
+                view_caching(&mut pool, strategy).await;
+            }
         }
     }
 }

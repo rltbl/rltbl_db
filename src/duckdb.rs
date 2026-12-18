@@ -14,7 +14,7 @@ use deadpool_runtime::Runtime;
 use deadpool_sync::{SyncGuard, SyncWrapper};
 use duckdb::types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, Value as DuckdbValue, ValueRef};
 use rust_decimal::Decimal;
-use std::{error::Error as _, fmt, path::PathBuf, str::from_utf8};
+use std::{error::Error as _, fmt, path::PathBuf, str::from_utf8, sync::PoisonError};
 
 // DatabaseError implementations
 
@@ -35,6 +35,12 @@ impl From<CreatePoolError<!>> for DatabaseError {
             err,
             err.source()
         ))
+    }
+}
+
+impl<T> From<PoisonError<T>> for DatabaseError {
+    fn from(err: PoisonError<T>) -> Self {
+        DatabaseError::Error(err.to_string())
     }
 }
 
