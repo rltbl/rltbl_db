@@ -3344,7 +3344,7 @@ async fn transaction(url: &str) {
         assert_eq!(rows.rows.len(), 1, "count rows during");
     }
 
-    tx.rollback().await.unwrap();
+    tx.commit().await.unwrap();
 
     // If the url is :memory: make sure to drop the connection first
     // (see the comment right above).
@@ -3357,34 +3357,36 @@ async fn transaction(url: &str) {
         .await
         .expect("Error counting rows");
 
-    assert_eq!(rows.rows.len(), 1, "count rows after");
+    assert_eq!(rows.rows.len(), 2, "count rows after");
 
     // TODO: Figure out why the rest of the test below does not work for duckdb.
     // It might have something to do with the fact that we are testing against a memory-only db.
-    if pool.syntax().name() != "duckdb_syntax" {
-        // Create a new transaction, let it go out of scope without committing it, and then
-        // verify that it was not committed.
-        {
-            let conn = pool.connection().await.unwrap();
-            let tx = conn.transaction().await.unwrap();
-            tx.query(&format!("INSERT INTO {table} VALUES (789)"), &[])
-                .await
-                .expect("Error in transaction insert");
+    if pool.syntax().name() == "duckdb_syntax" {
+        return;
+    }
 
-            let rows = tx
-                .query(&format!("SELECT bar FROM {table}"), &[])
-                .await
-                .expect("Error counting rows");
-            assert_eq!(rows.rows.len(), 2, "count rows inside transaction");
-        }
+    // Create a new transaction, let it go out of scope without committing it, and then
+    // verify that it was not committed.
+    {
+        let conn = pool.connection().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        tx.query(&format!("INSERT INTO {table} VALUES (789)"), &[])
+            .await
+            .expect("Error in transaction insert");
 
-        let rows = pool
-            .query(&format!("SELECT bar FROM {table}"), ())
+        let rows = tx
+            .query(&format!("SELECT bar FROM {table}"), &[])
             .await
             .expect("Error counting rows");
-
-        assert_eq!(rows.rows.len(), 1, "count rows after");
+        assert_eq!(rows.rows.len(), 3, "count rows inside transaction");
     }
+
+    let rows = pool
+        .query(&format!("SELECT bar FROM {table}"), ())
+        .await
+        .expect("Error counting rows");
+
+    assert_eq!(rows.rows.len(), 2, "count rows after");
 }
 
 #[tokio::test]
