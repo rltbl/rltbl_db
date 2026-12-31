@@ -29,5 +29,6 @@ jobs:
       - name: Run tests
         run: |
           make crate_docs
+          make test_libsql test_duckdb
           git clone https://github.com/rltbl/rltbl_db_benchmarks.git
           make test_driver_perf
