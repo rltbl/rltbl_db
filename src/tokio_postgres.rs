@@ -43,6 +43,8 @@ impl From<deadpool_postgres::PoolError> for DatabaseError {
     }
 }
 
+// TODO: Implement ToSql and FromSql similarly to rusqlite.
+
 ///////////////////////////////////////////////////////////////////////////////
 // PostgresPool
 ///////////////////////////////////////////////////////////////////////////////
@@ -140,23 +142,13 @@ impl Query for PostgresPool {
     /// Implements [Query::execute_batch()] as a wrapper around
     /// [PostgresConnection::execute_batch()]
     async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
-        // TODO: Just call self.connection() here and elsewhere like in duckdb.
-        let connection = self.pool.get().await?;
-        let connection = PostgresConnection {
-            connection,
-            syntax: self.syntax,
-        };
-        connection.execute_batch(sql).await?;
-        Ok(())
+        let connection = self.connection().await?;
+        Ok(connection.execute_batch(sql).await?)
     }
 
     /// Implements [Query::query()] as a wrapper around [PostgresConnection::query()]
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
-        let connection = self.pool.get().await?;
-        let connection = PostgresConnection {
-            connection,
-            syntax: self.syntax,
-        };
+        let connection = self.connection().await?;
         Ok(connection.query(sql, params).await?)
     }
 
@@ -172,41 +164,25 @@ impl Query for PostgresPool {
 
     /// Implements [Query::copy_in()] as a wrapper around [PostgresConnection::copy_in()]
     async fn copy_in(&self, table: &str, filename: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = PostgresConnection {
-            connection,
-            syntax: self.syntax,
-        };
+        let connection = self.connection().await?;
         Ok(connection.copy_in(table, filename).await?)
     }
 
     /// Implements [Query::copy_out()] as a wrapper around [PostgresConnection::copy_out()]
     async fn copy_out(&self, table: &str, filename: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = PostgresConnection {
-            connection,
-            syntax: self.syntax,
-        };
+        let connection = self.connection().await?;
         Ok(connection.copy_out(table, filename).await?)
     }
 
     /// Implements [Query::drop_table()] as a wrapper around [PostgresConnection::drop_table()]
     async fn drop_table(&self, table: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = PostgresConnection {
-            connection,
-            syntax: self.syntax,
-        };
+        let connection = self.connection().await?;
         Ok(connection.drop_table(table).await?)
     }
 
     /// Implements [Query::drop_view()] as a wrapper around [PostgresConnection::drop_view()]
     async fn drop_view(&self, view: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = PostgresConnection {
-            connection,
-            syntax: self.syntax,
-        };
+        let connection = self.connection().await?;
         Ok(connection.drop_view(view).await?)
     }
 }

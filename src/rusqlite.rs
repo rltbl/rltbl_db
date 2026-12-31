@@ -4,20 +4,21 @@ use async_trait::async_trait;
 use deadpool_sqlite::{
     self, Config, Hook, HookError, Runtime,
     rusqlite::{
-        self, Statement,
+        self, ToSql,
         fallible_iterator::FallibleIterator,
         functions::FunctionFlags,
-        types::{Null, ValueRef},
+        params_from_iter,
+        types::{FromSql, FromSqlResult, ToSqlOutput, Value as RusqliteValue, ValueRef},
         vtab::csvtab,
     },
 };
 use regex::Regex;
-use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use std::{env, str::from_utf8, sync::Arc};
 
 use crate::{
-    AnyTransaction, Connection, Error, JsonValue, Pool, Query, Row, Rows, Syntax, Value,
-    error::DatabaseError, sql_parse::validate_table_name, sqlite::SqliteSyntax,
+    AnyTransaction, Connection, Error, Pool, Query, Row, Rows, Syntax, Value, error::DatabaseError,
+    sql_parse::validate_table_name, sqlite::SqliteSyntax,
 };
 
 // DatabaseError implementations:
@@ -52,6 +53,47 @@ impl From<deadpool_sqlite::InteractError> for DatabaseError {
     }
 }
 
+// ToSql and FromSql implementations for Value
+
+impl ToSql for Value {
+    fn to_sql(&self) -> Result<ToSqlOutput<'_>, deadpool_sqlite::rusqlite::Error> {
+        let value = match self {
+            Value::Null => RusqliteValue::Null,
+            Value::Boolean(value) => RusqliteValue::Integer(if *value { 1 } else { 0 }),
+            Value::SmallInteger(value) => RusqliteValue::Integer(*value as i64),
+            Value::Integer(value) => RusqliteValue::Integer(*value as i64),
+            Value::BigInteger(value) => RusqliteValue::Integer(*value),
+            Value::Real(value) => RusqliteValue::Real(*value as f64),
+            Value::BigReal(value) => RusqliteValue::Real(*value),
+            Value::Numeric(value) => RusqliteValue::Real(value.to_f64().unwrap_or_default()),
+            Value::Text(value) => RusqliteValue::Text(value.to_string()),
+            Value::Json(value) => RusqliteValue::Text(value.to_string()),
+            Value::Other(_, _, _) => unimplemented!(),
+        };
+        Ok(ToSqlOutput::Owned(value))
+    }
+}
+
+impl FromSql for Value {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Value> {
+        let value = match value {
+            ValueRef::Null => Value::Null,
+            ValueRef::Integer(value) => Value::BigInteger(value),
+            ValueRef::Real(value) => Value::BigReal(value),
+            ValueRef::Text(value) | ValueRef::Blob(value) => {
+                let value = match from_utf8(value) {
+                    Ok(value) => value,
+                    Err(_err) => {
+                        return Err(deadpool_sqlite::rusqlite::types::FromSqlError::InvalidType);
+                    }
+                };
+                Value::Text(value.to_string())
+            }
+        };
+        FromSqlResult::Ok(value)
+    }
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // RusqlitePool
 ///////////////////////////////////////////////////////////////////////////////
@@ -74,23 +116,13 @@ impl Query for RusqlitePool {
 
     /// Implements [Query::execute_batch()].
     async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
-        // TODO: Just call self.connection() here and elsewhere like in duckdb.
-        let connection = self.pool.get().await?;
-        let connection = RusqliteConnection {
-            connection,
-            syntax: self.syntax,
-        };
-        connection.execute_batch(sql).await?;
-        Ok(())
+        let connection = self.connection().await?;
+        Ok(connection.execute_batch(sql).await?)
     }
 
     /// Implements [Query::query()].
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
-        let connection = self.pool.get().await?;
-        let connection = RusqliteConnection {
-            connection,
-            syntax: self.syntax,
-        };
+        let connection = self.connection().await?;
         Ok(connection.query(sql, params).await?)
     }
 
@@ -102,31 +134,19 @@ impl Query for RusqlitePool {
 
     /// Implements [Query::copy_in()]
     async fn copy_in(&self, table: &str, filename: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = RusqliteConnection {
-            connection,
-            syntax: self.syntax,
-        };
+        let connection = self.connection().await?;
         Ok(connection.copy_in(table, filename).await?)
     }
 
     /// Implements [Query::drop_table()].
     async fn drop_table(&self, table: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = RusqliteConnection {
-            connection,
-            syntax: self.syntax,
-        };
+        let connection = self.connection().await?;
         Ok(connection.drop_table(table).await?)
     }
 
     /// Implements [Query::drop_view()]
     async fn drop_view(&self, view: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = RusqliteConnection {
-            connection,
-            syntax: self.syntax,
-        };
+        let connection = self.connection().await?;
         Ok(connection.drop_view(view).await?)
     }
 }
@@ -211,17 +231,30 @@ impl Query for RusqliteConnection {
             .interact(move |conn| {
                 let mut stmt = conn.prepare(&sql_string)?;
                 for (i, param) in params.iter().enumerate() {
-                    stmt.raw_bind_parameter(i + 1, param.to_string())?;
+                    stmt.raw_bind_parameter(i + 1, param)?;
                 }
-                let rows: Vec<Row> = query_prepared(&mut stmt, &params)?
-                    .into_iter()
+
+                // Execute the statement and send back the results
+                let column_names: Vec<String> =
+                    stmt.column_names().iter().map(|s| s.to_string()).collect();
+                let rows = stmt
+                    .query(params_from_iter(params))?
                     .map(|row| {
-                        row.map
+                        let mut db_row = Row::new();
+                        for column_name in &column_names {
+                            let value = row.get(column_name.as_str())?;
+                            db_row.insert(column_name.to_string(), value);
+                        }
+                        Ok(db_row)
+                    })
+                    .map(|row| {
+                        Ok(row
+                            .map
                             .into_iter()
                             .map(|(key, val)| (key, Value::from(val)))
-                            .collect()
+                            .collect())
                     })
-                    .collect();
+                    .collect()?;
 
                 Ok(Rows { rows })
             })
@@ -287,135 +320,6 @@ impl Connection for RusqliteConnection {
 ///////////////////////////////////////////////////////////////////////////////
 // Free functions
 ///////////////////////////////////////////////////////////////////////////////
-
-/// Uses the rusqlite driver directly to query a database using the given prepared [Statement]
-/// and parameters.
-fn query_prepared(stmt: &mut Statement<'_>, params: &[Value]) -> Result<Vec<Row>, Error> {
-    // Begin by binding all of the parameters to the statement:
-    for (i, param) in params.iter().enumerate() {
-        match param {
-            Value::Text(text) => {
-                stmt.raw_bind_parameter(i + 1, text)?;
-            }
-            Value::SmallInteger(num) => {
-                stmt.raw_bind_parameter(i + 1, num.to_string())?;
-            }
-            Value::Integer(num) => {
-                stmt.raw_bind_parameter(i + 1, num.to_string())?;
-            }
-            Value::BigInteger(num) => {
-                stmt.raw_bind_parameter(i + 1, num.to_string())?;
-            }
-            Value::Real(num) => {
-                stmt.raw_bind_parameter(i + 1, num.to_string())?;
-            }
-            Value::BigReal(num) => {
-                stmt.raw_bind_parameter(i + 1, num.to_string())?;
-            }
-            Value::Numeric(num) => {
-                stmt.raw_bind_parameter(i + 1, num.to_string())?;
-            }
-            Value::Boolean(flag) => {
-                // Note that SQLite's type affinity means that booleans are actually
-                // implemented as numbers (see https://sqlite.org/datatype3.html).
-                let num = match flag {
-                    true => 1,
-                    false => 0,
-                };
-                stmt.raw_bind_parameter(i + 1, num.to_string())?;
-            }
-            Value::Null => {
-                stmt.raw_bind_parameter(i + 1, &Null)?;
-            }
-            Value::Json(value) => {
-                let value = match value {
-                    JsonValue::String(value) => value.to_string(),
-                    _ => value.to_string(),
-                };
-                stmt.raw_bind_parameter(i + 1, value)?;
-            }
-            Value::Other(type_name, bytes, string_opt) => {
-                return Err(Error::InputError(format!(
-                    "Not supported for SQLite: \
-                     Value::Other({type_name}, {bytes:?}, {string_opt:?})"
-                )));
-            }
-        };
-    }
-
-    // Define the struct that we will use (internally to this function) to represent information
-    // about a given column:
-    struct ColumnConfig {
-        name: String,
-        datatype: Option<String>,
-    }
-
-    // Collect the column information from the prepared statement:
-    let columns = stmt
-        .column_names()
-        .iter()
-        .map(|col| ColumnConfig {
-            name: col.to_string(),
-            datatype: None,
-        })
-        .collect::<Vec<_>>();
-
-    // Execute the statement and send back the results
-    let results = stmt
-        .raw_query()
-        .map(|row| {
-            let mut db_row = Row::new();
-            for column in &columns {
-                let column_name = &column.name;
-                let column_type = &column.datatype;
-                let value = row.get_ref(column_name.as_str())?;
-                let value = match value {
-                    ValueRef::Null => Value::Null,
-                    ValueRef::Integer(value) => match column_type {
-                        Some(ctype) if ctype.to_lowercase() == "bool" => Value::Boolean(value != 0),
-                        // The remaining cases are (a) the column's datatype is integer, and
-                        // (b) the column is an expression. In the latter case it doesn't seem
-                        // possible to get the datatype of the expression from the metadata.
-                        // So the only thing to do here is just to convert the value
-                        // using the default method, and since we already know that it
-                        // is an integer, the result of the conversion will be a number.
-                        _ => Value::from(value),
-                    },
-                    ValueRef::Real(value) => Value::BigReal(value),
-                    ValueRef::Text(value) | ValueRef::Blob(value) => match column_type {
-                        Some(ctype) if ctype.to_lowercase() == "numeric" => {
-                            let value = match from_utf8(value) {
-                                Ok(value) => value,
-                                Err(_err) => {
-                                    return Err(deadpool_sqlite::rusqlite::Error::InvalidQuery);
-                                }
-                            };
-                            let value = match value.parse::<Decimal>() {
-                                Ok(value) => value,
-                                Err(_err) => {
-                                    return Err(deadpool_sqlite::rusqlite::Error::InvalidQuery);
-                                }
-                            };
-                            Value::Numeric(value)
-                        }
-                        _ => {
-                            let value = match from_utf8(value) {
-                                Ok(value) => value,
-                                Err(_err) => {
-                                    return Err(deadpool_sqlite::rusqlite::Error::InvalidQuery);
-                                }
-                            };
-                            Value::Text(value.to_string())
-                        }
-                    },
-                };
-                db_row.insert(column_name.to_string(), value);
-            }
-            Ok(db_row)
-        })
-        .collect::<Vec<_>>();
-    Ok(results?)
-}
 
 /// Define a regular expression matching function and add it to the database.
 fn add_rusqlite_regexp_function(db: &rusqlite::Connection) -> Result<(), Error> {

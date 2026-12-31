@@ -83,6 +83,8 @@ impl TryInto<libsql::Value> for Value {
     }
 }
 
+// TODO: Implement ToSql and FromSql similarly to rusqlite.
+
 ///////////////////////////////////////////////////////////////////////////////
 // LibSQLPool
 ///////////////////////////////////////////////////////////////////////////////
@@ -104,25 +106,13 @@ impl Query for LibSQLPool {
 
     /// Implements [Query::execute_batch()].
     async fn execute_batch(&self, sql: &str) -> Result<(), Error> {
-        // TODO: Just call self.connection() here and elsewhere like in duckdb.
-        let connection = self.pool.get().await?;
-        let connection = LibSQLConnection {
-            connection,
-            syntax: self.syntax,
-            csv_extension_enabled: self.csv_extension_enabled,
-        };
-        connection.execute_batch(sql).await?;
-        Ok(())
+        let connection = self.connection().await?;
+        Ok(connection.execute_batch(sql).await?)
     }
 
     /// Implements [Query::query()].
     async fn query(&self, sql: &str, params: &[Value]) -> Result<Rows, Error> {
-        let connection = self.pool.get().await?;
-        let connection = LibSQLConnection {
-            connection,
-            syntax: self.syntax,
-            csv_extension_enabled: self.csv_extension_enabled,
-        };
+        let connection = self.connection().await?;
         Ok(connection.query(sql, params).await?)
     }
 
@@ -136,34 +126,19 @@ impl Query for LibSQLPool {
 
     /// Implements [Query::copy_in()]
     async fn copy_in(&self, table: &str, filename: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = LibSQLConnection {
-            connection,
-            syntax: self.syntax,
-            csv_extension_enabled: self.csv_extension_enabled,
-        };
+        let connection = self.connection().await?;
         Ok(connection.copy_in(table, filename).await?)
     }
 
     /// Implements [Query::drop_table()].
     async fn drop_table(&self, table: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = LibSQLConnection {
-            connection,
-            syntax: self.syntax,
-            csv_extension_enabled: self.csv_extension_enabled,
-        };
+        let connection = self.connection().await?;
         Ok(connection.drop_table(table).await?)
     }
 
     /// Implements [Query::drop_view()]
     async fn drop_view(&self, view: &str) -> Result<(), Error> {
-        let connection = self.pool.get().await?;
-        let connection = LibSQLConnection {
-            connection,
-            syntax: self.syntax,
-            csv_extension_enabled: self.csv_extension_enabled,
-        };
+        let connection = self.connection().await?;
         Ok(connection.drop_view(view).await?)
     }
 }
