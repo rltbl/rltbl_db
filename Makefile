@@ -8,9 +8,9 @@ SHELL := bash
 
 ## Standard tests
 
-.PHONY: check check_default check_libsql check_duckdb test test_default test_libsql test_duckdb
+.PHONY: check check_default check_libsql check_duckdb check_mysql test test_default test_libsql test_duckdb test_mysql
 
-check: check_default check_libsql check_duckdb
+check: check_default check_libsql check_duckdb check_mysql
 
 check_default:
 	cargo check
@@ -21,10 +21,13 @@ check_libsql:
 check_duckdb:
 	cargo check --no-default-features --features duckdb
 
+check_mysql:
+	cargo check --no-default-features --features mysql
+
 tests/output:
 	mkdir -p $@
 
-test: test_default test_libsql test_duckdb
+test: test_default test_libsql test_duckdb test_mysql
 
 test_default: | tests/data/table1.csv tests/output
 	@echo "Running unit tests using default features."
@@ -40,6 +43,11 @@ test_duckdb: | tests/data/table1.csv tests/output
 	@echo "Running unit tests using Duckdb."
 	cargo test --no-default-features --features duckdb
 	@echo "Duckdb unit tests succeeded."
+
+test_mysql: | tests/data/table1.csv tests/output
+	@echo "Running unit tests using Mysql."
+	cargo test --no-default-features --features mysql
+	@echo "Mysql unit tests succeeded."
 
 tests/data/table1.csv: tests/data/table1.tsv
 	csvtool -t TAB -u COMMA cat $< > $@
@@ -71,11 +79,12 @@ crate_docs:
 	RUSTDOCFLAGS="-D warnings" cargo doc
 	RUSTDOCFLAGS="-D warnings" cargo doc --no-default-features --features libsql
 	RUSTDOCFLAGS="-D warnings" cargo doc --no-default-features --features duckdb
+	RUSTDOCFLAGS="-D warnings" cargo doc --no-default-features --features mysql
 	@echo "Documentation comments are ok."
 
 # Build
 
-.PHONY: build build_libsql build_duckdb
+.PHONY: build build_libsql build_duckdb build_mysql
 
 build:
 	cargo build
@@ -85,6 +94,9 @@ build_libsql:
 
 build_duckdb:
 	cargo build --no-default-features --features duckdb
+
+build_mysql:
+	cargo build --no-default-features --features mysql
 
 # Clean
 

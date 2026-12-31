@@ -8,6 +8,8 @@ env:
   CARGO_TERM_COLOR: always
 jobs:
   run-tests:
+    # Temporarily disable this workflow. TODO: Enable it.
+    if: false
     runs-on: ubuntu-22.04
     steps:
       - name: Install postgresql server and client

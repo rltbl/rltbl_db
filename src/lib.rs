@@ -195,6 +195,9 @@ pub mod postgres;
 // Duckdb syntax:
 pub mod duckdb_syntax;
 
+// Mysql syntax:
+pub mod mysql_syntax;
+
 /// Utilities for parsing (generic) SQL expressions
 pub mod sql_parse;
 
@@ -223,6 +226,9 @@ pub mod libsql;
 
 #[cfg(feature = "duckdb")]
 pub mod duckdb;
+
+#[cfg(feature = "mysql")]
+pub mod mysql;
 
 // Macro definitions.
 

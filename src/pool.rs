@@ -82,7 +82,16 @@ pub async fn connect(url: &str) -> Result<Box<dyn Pool>, Error> {
                 }
                 #[cfg(not(feature = "duckdb"))]
                 {
-                    Err(Error::ConnectError(format!("Unsupported URL: '{url}'")))
+                    #[cfg(feature = "mysql")]
+                    {
+                        //let pool = crate::mysql::MysqlPool::connect(url).await?;
+                        //Ok(Box::new(pool))
+                        todo!()
+                    }
+                    #[cfg(not(feature = "mysql"))]
+                    {
+                        Err(Error::ConnectError(format!("Unsupported URL: '{url}'")))
+                    }
                 }
             }
         }
@@ -119,9 +128,17 @@ pub fn connection_syntax(url: &str) -> Result<Box<dyn Syntax>, Error> {
                 }
                 #[cfg(not(feature = "duckdb"))]
                 {
-                    Err(Error::ConnectError(format!(
-                        "Unsupported connection type: '{url}'"
-                    )))
+                    #[cfg(feature = "mysql")]
+                    {
+                        todo!()
+                        //Ok(Box::new(mysql_syntax::MysqlSyntax))
+                    }
+                    #[cfg(not(feature = "mysql"))]
+                    {
+                        Err(Error::ConnectError(format!(
+                            "Unsupported connection type: '{url}'"
+                        )))
+                    }
                 }
             }
         }
